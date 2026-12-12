@@ -4,6 +4,7 @@ local_data/
 /account_data/*
 !/account_data/.gitkeep
 cbg~*.json
+yys_藏宝阁_*.json
 ref-*.json
 ref-*.json.*.part
 *.sqlite

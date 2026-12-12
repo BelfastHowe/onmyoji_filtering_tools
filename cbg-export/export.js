@@ -23,18 +23,24 @@
     throw new Error("未找到角色列表。请确认商品已显示；如页面已改版，需要更新扩展。");
   }
 
-  function detailLink(page, item) {
-    const server = String(item.serverid ?? item.server_id ?? "");
-    const order = String(item.game_ordersn || item.ordersn || item.equip_sn || "");
+  // Same identifier priority as app/domain.ts, for both lists and saved details.
+  function listing(item) {
+    const server = String(item?.serverid ?? item?.server_id ?? "");
+    const order = String(item?.game_ordersn || item?.ordersn || item?.equip_sn || "");
     if (!/^\d+$/.test(server) || !/^[\w-]+$/.test(order)) {
-      throw new Error("列表项缺少有效的服务器 ID 或商品编号，无法确认详情链接。");
+      throw new Error("缺少有效的服务器 ID 或商品编号。");
     }
+    return { server, order, key: server + "~" + order };
+  }
+
+  function detailLink(page, item) {
+    const { server, order, key } = listing(item);
     const route = page.$router.resolve({ name: "productDetail", params: { serverId: server, ordersn: order } });
     const url = new URL(route.href, location.href);
     if (url.origin !== location.origin || url.pathname !== `/cgi/mweb/equip/${server}/${order}`) {
       throw new Error("详情链接与商品编号不匹配，请检查网站路由是否有变化。");
     }
-    return { server, order, url: url.href, key: server + "~" + order };
+    return { server, order, url: url.href, key };
   }
 
   function readPage(page, number, signal) {
@@ -60,6 +66,50 @@
     }
   }
 
+  function record(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+
+  function validateInventory(desc) {
+    if (!record(desc) || !record(desc.inventory)) throw new Error("详情缺少御魂库存 inventory。");
+    if (!record(desc.heroes ?? {})) throw new Error("式神记录格式无效。");
+    for (const [id, item] of Object.entries(desc.inventory)) {
+      if (!record(item) || (item.uuid && item.uuid !== id) ||
+          !Number.isInteger(item.pos) || item.pos < 1 || item.pos > 6 ||
+          !item.name || !Number.isFinite(item.suitid) ||
+          !Array.isArray(item.attrs) || !item.attrs.length ||
+          !item.attrs.every(pair => Array.isArray(pair) && Number.isFinite(parseFloat(pair[1]))) ||
+          !Array.isArray(item.rattr) || !item.rattr.every(Array.isArray)) {
+        throw new Error("御魂记录缺少有效属性或位置。");
+      }
+    }
+  }
+
+  // Check new responses and existing exports identically. Never reserialize the response.
+  function parseDetail(raw, link) {
+    let data;
+    try { data = JSON.parse(raw.replace(/^\uFEFF/, "")); } catch { throw new Error("详情没有返回 JSON，请检查登录或验证提示。"); }
+    if (link && Number(data?.status) !== 1 && /(?:商品|物品|角色|装备).{0,8}(?:已下架|已售出|不存在)/.test(data?.msg ?? "")) {
+      return null;
+    }
+    assertResponse(data, "详情请求");
+    if (data.status !== 1 && data.status !== "1") throw new Error("详情缺少有效的成功状态。");
+    const equip = data.equip ?? data.equip_data;
+    const { server, key } = listing(equip);
+    if (link && key !== link.key) {
+      throw new Error("详情返回的账号与列表不一致，未保存。");
+    }
+    let role = equip.equip_desc;
+    if (typeof role === "string") {
+      try { role = JSON.parse(role); } catch { throw new Error("账号描述 equip_desc 不是有效的 JSON。"); }
+    }
+    validateInventory(role);
+    // Never use seller/user IDs, nicknames or rounded numeric IDs as role keys.
+    const roleId = [role.roleid, role.role_id, equip.roleid, equip.role_id]
+      .find(id => (typeof id === "string" || Number.isSafeInteger(id)) && /^[1-9]\d*$/.test(String(id)));
+    return { key, roleKey: roleId == null ? null : server + "~" + roleId, roleId };
+  }
+
   async function readDetail(link, signal) {
     const response = await fetch("/cgi/api/get_equip_detail?client_type=h5", {
       method: "POST",
@@ -70,48 +120,43 @@
     });
     if (!response.ok) throw new Error("详情请求返回 HTTP " + response.status);
     const raw = await response.text();
-    let data;
-    try { data = JSON.parse(raw); } catch { throw new Error("详情没有返回 JSON，请检查登录或验证提示。"); }
-    if (Number(data?.status) !== 1 && /(?:商品|物品|角色|装备).{0,8}(?:已下架|已售出|不存在)/.test(data?.msg ?? "")) {
-      return null;
-    }
-    assertResponse(data, "详情请求");
-    const equip = data.equip ?? data.equip_data;
-    const desc = equip?.equip_desc;
-    if (!desc || (typeof desc !== "object" && typeof desc !== "string") ||
-        (typeof desc === "string" ? !desc.trim() : !Object.keys(desc).length)) {
-      throw new Error("详情缺少账号描述 equip_desc，未保存。");
-    }
-    const returnedOrder = equip.game_ordersn || equip.equip_sn;
-    if ((returnedOrder && String(returnedOrder) !== link.order) ||
-        (equip.serverid != null && String(equip.serverid) !== link.server)) {
-      throw new Error("详情返回的账号与列表不一致，未保存。");
-    }
-    let role = desc;
-    if (typeof desc === "string") {
-      try { role = JSON.parse(desc); } catch { role = null; }
-    }
-    // Never use seller/user IDs, nicknames or rounded numeric IDs as role keys.
-    const roleId = [role?.roleid, role?.role_id, equip.roleid, equip.role_id]
-      .find(id => (typeof id === "string" || Number.isSafeInteger(id)) && /^[1-9]\d*$/.test(String(id)));
-    return { raw, roleId: roleId == null ? null : String(roleId) };
+    const detail = parseDetail(raw, link);
+    return detail && { ...detail, raw };
   }
 
-  async function savedKeys(directory, signal) {
+  async function savedKeys(directory, signal, progress) {
     const listings = new Set(), roles = new Set();
+    let scanned = 0, invalid = 0;
     for await (const handle of directory.values()) {
       signal.throwIfAborted();
-      const match = /^cbg~(\d+)~([\w-]+)(?:~role~(\d+))?\.json$/.exec(handle.name);
-      if (!match || handle.kind !== "file" || !(await handle.getFile()).size) continue;
-      listings.add(match[1] + "~" + match[2]);
-      if (match[3]) roles.add(match[1] + "~" + match[3]);
+      if (handle.kind !== "file" ||
+          !/^(?:cbg~\d+~[\w-]+(?:~role~\d+)?(?:~copy~\d+)?|yys_藏宝阁_.+)\.json$/i.test(handle.name)) continue;
+      progress({ count: 0, message: `正在校验已有文件，第 ${++scanned} 个…` });
+      // I/O failures must stop the run, not turn unreadable files into cache misses.
+      const raw = await (await handle.getFile()).text();
+      signal.throwIfAborted();
+      try {
+        const detail = parseDetail(raw);
+        listings.add(detail.key);
+        if (detail.roleKey) roles.add(detail.roleKey);
+      } catch {
+        invalid++;
+      }
     }
-    return { listings, roles };
+    return { listings, roles, invalid };
   }
 
   async function save(directory, link, detail, signal) {
     const suffix = detail.roleId ? "~role~" + detail.roleId : "";
-    const handle = await directory.getFileHandle("cbg~" + link.key + suffix + ".json", { create: true });
+    const stem = "cbg~" + link.key + suffix;
+    // A corrupt or misnamed file can still contain valuable data. Leave it untouched.
+    let handle;
+    for (let copy = 0; ; copy++) {
+      signal.throwIfAborted();
+      const name = stem + (copy ? "~copy~" + copy : "") + ".json";
+      handle = await directory.getFileHandle(name, { create: true });
+      if (!(await handle.getFile()).size) break;
+    }
     const writer = await handle.createWritable();
     try {
       signal.throwIfAborted();
@@ -133,7 +178,7 @@
         throw new Error("筛选、排序或页面已改变，请从当前筛选重新开始。");
       }
     }
-    const seen = await savedKeys(directory, signal);
+    const seen = await savedKeys(directory, signal, progress);
     const pages = new Set();
     let count = 0, duplicates = 0, unavailable = 0;
     for (let number = 1; ; number++) {
@@ -151,7 +196,7 @@
       const last = [true, 1, "1"].includes(flag) || (total > 0 && number >= total);
       if (!links.length) {
         if ([false, 0, "0"].includes(flag) && total > number) throw new Error("这一页为空，但网易仍标有后续页，请稍后重试。");
-        return { count, duplicates, unavailable, end: true };
+        return { count, duplicates, unavailable, invalid: seen.invalid, end: true };
       }
       const signature = JSON.stringify(links.map(link => link.key));
       if (!last && !(total >= number) && pages.has(signature)) throw new Error("网易重复返回同一页，已停止，尚未确认到达末页。");
@@ -167,7 +212,7 @@
           unavailable++;
           continue;
         }
-        const role = detail.roleId && link.server + "~" + detail.roleId;
+        const role = detail.roleKey;
         if (role && seen.roles.has(role)) {
           seen.listings.add(link.key);
           duplicates++;
@@ -178,9 +223,9 @@
         if (role) seen.roles.add(role);
         count++;
         progress({ number, count, duplicates, link, message: "已写入 JSON" });
-        if (count === target) return { count, duplicates, unavailable, end: false };
+        if (count === target) return { count, duplicates, unavailable, invalid: seen.invalid, end: false };
       }
-      if (last) return { count, duplicates, unavailable, end: true };
+      if (last) return { count, duplicates, unavailable, invalid: seen.invalid, end: true };
     }
   }
 
@@ -221,14 +266,17 @@
         if (!lock) throw new Error("另一个藏宝阁标签正在导出。");
         const result = await run(page, directory, target, signal, status => {
           count = status.count;
-          ui("state").textContent = `第 ${status.number} 页 · 已新增 ${count}/${target} · 重复 ${status.duplicates}。 ${status.message}`;
+          ui("state").textContent = status.number
+            ? `第 ${status.number} 页 · 已新增 ${count}/${target} · 重复 ${status.duplicates}。 ${status.message}`
+            : status.message;
           if (status.link) {
             ui("link").href = status.link.url;
             ui("link").textContent = status.link.url;
           }
         });
         ui("state").textContent = (result.end ? "已到筛选末页" : "已达到目标数量") +
-          `。新增 ${result.count}/${target}，跳过重复 ${result.duplicates}、失效商品 ${result.unavailable}。`;
+          `。新增 ${result.count}/${target}，跳过重复 ${result.duplicates}、失效商品 ${result.unavailable}。` +
+          (result.invalid ? ` 已忽略 ${result.invalid} 个无效文件，未覆盖非空原件。` : "");
       });
     } catch (error) {
       const reason = error.name === "AbortError" ? "已取消" : error.message || String(error);
