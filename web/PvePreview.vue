@@ -48,7 +48,7 @@ function open(metric?:PreviewMetric){
     </h2>
     <div class="controls"><slot name="controls"/></div>
     <p id="preview-help" popover>每行比较同一四件套的三种首领搭配。行平均取这三项的均值，总体平均取当前模式全部 21 项的均值。无法配齐的组合计 0，缺少计算结果时暂不显示均分。点击有分数的搭配可查看六件御魂。</p>
-    <p v-if="!metrics.length" class="empty">此快照暂无 PVE 预设结果。</p>
+    <p v-if="!metrics.length" class="empty">此快照暂无所选算法的预设结果。可切换算法查看，或回到当前账号库补算。</p>
     <div v-else class="sheet">
       <div class="overall"><h3>须佐之男 · 21项平均分</h3><strong>{{overall==null?'待计算':overall.toFixed(2)}}</strong></div>
       <div class="matrix" aria-label="须佐之男首领御魂对比">

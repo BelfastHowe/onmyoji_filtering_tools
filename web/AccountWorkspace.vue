@@ -21,10 +21,14 @@ const dense=ref(localStorage.getItem('cbg-library/density')==='compact');
 function toggleDensity(){dense.value=!dense.value;localStorage.setItem('cbg-library/density',dense.value?'compact':'comfortable');}
 const stats=ref<SetStats[]>([]),metrics=ref<Metric[]>([]),loading=ref(true),error=ref('');
 const gear=ref<Soul[]>([]),pick=ref<Metric|null>(null),piece=ref<Soul|null>(null),message=ref('');
-const hasQuick=computed(()=>metrics.value.some(m=>m.key.startsWith('pve-fast/')));
+const timings=ref<Record<string,number>>({});
+const prefix=computed(()=>mode.value==='quick'?'pve-fast/':'pve/');
+const totalMs=computed(()=>Object.entries(timings.value).find(([key])=>key.startsWith(prefix.value)&&key.endsWith('/'))?.[1]);
+const durations=computed(()=>metrics.value.filter(m=>m.key.startsWith(prefix.value)&&timings.value[m.key]!=null)
+  .map(m=>({label:m.label,ms:timings.value[m.key]})).sort((a,b)=>b.ms-a.ms));
+function duration(ms:number){return ms>=1000?(ms/1000).toFixed(2)+' 秒':ms.toFixed(2)+' 毫秒';}
 const previews=computed(()=>{
-  const quick=hasQuick.value&&mode.value==='quick';
-  return metrics.value.filter(m=>m.key.startsWith(quick?'pve-fast/':'pve/')).map(m=>({...m,key:m.key.replace(/^pve-fast\/[^/]+\//,'pve/')}));
+  return metrics.value.filter(m=>m.key.startsWith(prefix.value)).map(m=>({...m,key:m.key.replace(/^pve-fast\/[^/]+\//,'pve/')}));
 });
 const speeds=computed(()=>metrics.value.filter(m=>m.key.startsWith('speed/')));
 const secondary=computed(()=>pick.value?.key.startsWith('speed/resist/')?'效果抵抗':/^speed\/(hit|hit-set)\//.test(pick.value?.key||'')?'效果命中':null);
@@ -45,6 +49,7 @@ async function choose(m:Metric){
 async function load(){
   loading.value=true;error.value='';
   try{const data=await get('/detail'+(props.version?'?'+new URLSearchParams({version:props.version}):''));stats.value=data.stats;metrics.value=data.metrics;
+    timings.value=data.timings??{};
     if(page.value==='PVE 预览')pick.value=previews.value.find(m=>m.key===key.replace(/^pve-fast\/[^/]+\//,'pve/'))??null;}
   catch(e){error.value=String(e);}finally{loading.value=false;}
 }
@@ -68,7 +73,14 @@ onUnmounted(()=>{gearRequest++;window.removeEventListener('keydown',escape);});
     <SoulList v-else-if="page==='御魂列表'" :snapshot="account.snapshot_id" :stats="stats"/>
     <SpeedPreview v-else-if="page==='一速预览'" :metrics="speeds" :initial-key="key.replace(/^secondary\//,'')" @choose="choose"/>
     <PvePreview v-else-if="page==='PVE 预览'" :metrics="previews" :selected="pick" @choose="choose">
-      <template #controls><label v-if="hasQuick">预览算法<select v-model="mode" @change="clearGear"><option value="quick">魔方快速</option><option value="optimal">本地最优</option></select></label></template>
+      <template #controls>
+        <label>预览算法<select v-model="mode" @change="clearGear"><option value="quick">魔方快速</option><option value="optimal">本地最优</option></select></label>
+        <details v-if="totalMs!=null" class="timings">
+          <summary>计算耗时 {{duration(totalMs)}} · {{durations.length}} 项预设</summary>
+          <div v-for="item in durations" :key="item.label"><span>{{item.label}}</span><b>{{duration(item.ms)}}</b></div>
+        </details>
+        <small v-else-if="previews.length">该结果未记录耗时</small>
+      </template>
       <GearWheel v-if="pick?.value!=null && gear.length===6" :gear="gear" :metric-key="pick.key" :value="pick.value" @inspect="piece=$event"/>
       <p v-else role="status">{{message}}</p>
     </PvePreview>
@@ -82,3 +94,9 @@ onUnmounted(()=>{gearRequest++;window.removeEventListener('keydown',escape);});
   <SoulDetail v-if="piece" :soul="piece" :equipped-count="gear.filter(s=>s.suitId===piece?.suitId).length" @close="piece=null"/>
 </main>
 </template>
+<style scoped>
+.timings {flex:1 1 22rem;max-width:40rem}
+.timings summary {cursor:pointer;color:#24649b}
+.timings div {display:flex;justify-content:space-between;gap:1rem;padding:.35rem 0;border-bottom:1px solid #dfe7ee;font-size:.88rem}
+.timings b {white-space:nowrap;font-variant-numeric:tabular-nums}
+</style>

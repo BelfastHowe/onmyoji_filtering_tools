@@ -1,4 +1,6 @@
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -9,6 +11,17 @@ import {cpuInfo} from './parallelism.ts';
 import { analysisVersion } from './analysis.ts';
 import {inventoryReport} from './inventoryReport.ts';
 
+// Workers load the current files from disk, while this process keeps its imported modules.
+function backendRevision(){
+  const hash=createHash('sha256');
+  for(const name of readdirSync(import.meta.dirname).filter(n=>n.endsWith('.ts')).sort()){
+    hash.update(name).update(readFileSync(resolve(import.meta.dirname,name)));
+  }
+  return hash.digest('hex');
+}
+const loadedRevision=backendRevision();
+const needsRestart=()=>loadedRevision!==backendRevision();
+const restartMessage='账号库代码已更新，请重新运行「启动账号库.cmd」或重启本地服务后再试。';
 const db=openLibrary();
 const dist=resolve(import.meta.dirname,'../dist');
 const port=Number(process.env.CBG_PORT || 4317);
@@ -25,6 +38,7 @@ function scheduleTeams(){
     return progress.some(r=>r.status==='待算')&&!progress.some(r=>r.status==='运行中');
   });
   if(!mode)return;
+  if(needsRestart()){teamError=restartMessage;return;}
   runningMode=mode;
   teamPool=startTeamPool(db,mode);
   void teamPool.done.catch(e=>{
@@ -43,13 +57,25 @@ const server=createServer(async (req,res)=>{
     const host=req.headers.host;
     if(!host || ![`127.0.0.1:${port}`,`localhost:${port}`].includes(host)) return send(403,{error:'仅允许本机访问'});
     const url=new URL(req.url || '/', 'http://'+host);
+    if(req.method==='POST'){
+      if(req.headers.origin!=='http://'+host || req.headers['content-type']!=='application/json')return send(403,{error:'请求来源无效'});
+      if(url.pathname==='/api/restart-if-updated'){
+        if(!needsRestart())return send(200,{restarting:false});
+        if(job.running||teamPool)return send(409,{error:'请等待导入完成或暂停阵容计算后，再重新启动账号库。'});
+        server.close(()=>db.close());
+        return send(200,{restarting:true});
+      }
+      const startsTeam=url.pathname==='/api/teams'&&url.searchParams.get('action')==='start';
+      if((startsTeam||url.pathname==='/api/import'||url.pathname==='/api/reset')&&needsRestart()){
+        return send(409,{error:restartMessage});
+      }
+    }
     if(url.pathname==='/api/teams'){
       const mode=teamMode(url.searchParams.get('mode')||'严格快速');
       const snapshot=url.searchParams.has('snapshot')?Number(url.searchParams.get('snapshot')):undefined;
       if(snapshot!==undefined&&(!Number.isSafeInteger(snapshot)||snapshot<1))return send(400,{error:'无效的账号快照'});
       const version=url.searchParams.get('version')||analysisVersion;
       if(req.method==='POST'){
-        if(req.headers.origin!=='http://'+host || req.headers['content-type']!=='application/json')return send(403,{error:'请求来源无效'});
         if(url.searchParams.get('action')==='pause'){
           if(snapshot!==undefined)return send(400,{error:'请在主页暂停整个模式'});
           pauseTeamMode(db,mode);
@@ -64,7 +90,6 @@ const server=createServer(async (req,res)=>{
         paused:!!db.prepare('SELECT paused FROM team_control WHERE mode=?').get(mode)?.paused,error:teamError});
     }
     if(req.method==='POST' && ['/api/import','/api/reset'].includes(url.pathname)) {
-      if(req.headers.origin!=='http://'+host || req.headers['content-type']!=='application/json') return send(403,{error:'请求来源无效'});
       if(job.running) return send(409,{...job,error:'正在导入或计算，请在任务完成后再试。'});
       if(url.pathname==='/api/reset') {
         if(teamPool||db.prepare("SELECT id FROM team_job WHERE status='运行中' LIMIT 1").get())return send(409,{error:'请先暂停阵容计算，再清空数据库。'});
@@ -89,9 +114,22 @@ const server=createServer(async (req,res)=>{
       });
       return send(202,job);
     }
+    // Long UTF-8 filter lists can exceed Node's HTTP request-line limit.
+    if(req.method==='POST' && url.pathname==='/api/accounts'){
+      let body='';
+      req.setEncoding('utf8');
+      for await(const chunk of req){
+        body+=chunk;
+        if(body.length>1024*1024)return send(413,{error:'筛选条件过长，请减少条件后重试'});
+      }
+      return send(200,accounts(db,new URLSearchParams(JSON.parse(body))));
+    }
     if(req.method!=='GET')return send(405,{error:'不支持该操作'});
     if(url.pathname==='/api/job')return send(200,job);
-    if(url.pathname==='/api/catalogue')return send(200,{...catalogue(db),readyModes:completedTeamModes(db,Number(url.searchParams.get('batch')||0))});
+    if(url.pathname==='/api/catalogue'){
+      const batch=Number(url.searchParams.get('batch')||0);
+      return send(200,{...catalogue(db,batch),readyModes:completedTeamModes(db,batch),needsRestart:needsRestart()});
+    }
     if(url.pathname==='/api/accounts')return send(200,accounts(db,url.searchParams));
     const report=/^\/api\/snapshots\/(\d+)\/report$/.exec(url.pathname);
     if(report)return send(200,inventoryReport(db,Number(report[1]),url.searchParams));

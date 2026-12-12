@@ -4,6 +4,8 @@ import {Worker} from 'node:worker_threads';
 import {randomUUID} from 'node:crypto';
 import {analysisVersion} from './analysis.ts';
 import {rulesVersion} from './rules.ts';
+import {releaseFor} from './upgrade.ts';
+import {release as currentRelease} from './versions.ts';
 import {createTeamEngine,type Template,type TeamResult} from './teamEngine.ts';
 import type {Soul} from './domain.ts';
 import {workerLimit} from './parallelism.ts';
@@ -19,8 +21,10 @@ function transaction<T>(db:DatabaseSync,fn:()=>T){
   try{const result=fn();db.exec('COMMIT');return result;}catch(e){db.exec('ROLLBACK');throw e;}
 }
 export function teamProgress(db:DatabaseSync,mode:TeamMode,snapshot?:number,version=analysisVersion){
+  const spec=releaseFor(db,version);
+  if(!spec)return [];
   return db.prepare(`SELECT status,count(*) AS n FROM team_job WHERE version=? AND rules=? AND mode=?
-    ${snapshot===undefined?'':'AND snapshot_id=?'} GROUP BY status`).all(version,rulesVersion,mode,...(snapshot===undefined?[]:[snapshot]));
+    ${snapshot===undefined?'':'AND snapshot_id=?'} GROUP BY status`).all(version,spec.rules,mode,...(snapshot===undefined?[]:[snapshot]));
 }
 export function overallTeamProgress(db:DatabaseSync){
   return db.prepare(`SELECT count(*) AS total,count(*) FILTER (WHERE j.status='完成') AS done,
@@ -33,12 +37,12 @@ export function completedTeamModes(db:DatabaseSync,batch:number){
   const scope=batch?'SELECT DISTINCT snapshot_id FROM member WHERE batch_id=?':'SELECT DISTINCT current_snapshot AS snapshot_id FROM current_member';
   const version=batch?db.prepare('SELECT version FROM batch WHERE id=?').get(batch)?.version:analysisVersion;
   if(!version)return [];
+  const spec=releaseFor(db,String(version));
+  if(!spec)return [];
   const groups=db.prepare(`WITH scope AS (${scope}) SELECT mode,count(*) AS done,(SELECT count(*) FROM scope) AS accounts
     FROM team_job j JOIN scope USING(snapshot_id) WHERE version=? AND rules=? AND status='完成' GROUP BY mode`)
-    .all(...(batch?[batch]:[]),version,rulesVersion);
-  if(!groups.length)return [];
-  const templates=templateCatalogue??=createTeamEngine().templates;
-  return groups.filter(r=>Number(r.done)===Number(r.accounts)*templates.length).map(r=>'team/'+rulesVersion+'/'+r.mode+'/');
+    .all(...(batch?[batch]:[]),version,spec.rules);
+  return groups.filter(r=>Number(r.done)===Number(r.accounts)*spec.templates).map(r=>'team/'+spec.rules+'/'+r.mode+'/');
 }
 export function pauseTeamMode(db:DatabaseSync,mode:TeamMode){
   transaction(db,()=>{
@@ -56,6 +60,7 @@ export function recoverTeamWorkers(db:DatabaseSync){
 }
 export function queueTeams(db:DatabaseSync,mode:TeamMode,retry=false,snapshot?:number){
   const templates=templateCatalogue??=createTeamEngine().templates;
+  if(templates.length!==currentRelease.templates)throw Error('阵容模板数量与当前规则版本不符');
   transaction(db,()=>{
     recoverTeamWorkers(db);
     if(snapshot!==undefined&&!db.prepare('SELECT 1 FROM snapshot WHERE id=?').get(snapshot))throw Error('账号快照不存在');
@@ -93,8 +98,10 @@ export function startTeamPool(db:DatabaseSync,mode:TeamMode,concurrency=workerLi
   return {done,get threads(){return workers.size;},pause:()=>Promise.all([...workers].map(w=>w.terminate())).then(()=>done)};
 }
 export function teamDetails(db:DatabaseSync,id:number,mode:TeamMode,version:string){
+  const spec=releaseFor(db,version);
+  if(!spec)return [];
   return db.prepare(`SELECT config,status,result,error,elapsed FROM team_job WHERE snapshot_id=? AND rules=? AND mode=? AND version=? ORDER BY id`)
-    .all(id,rulesVersion,mode,version).map(r=>{
+    .all(id,spec.rules,mode,version).map(r=>{
       const config:Template=JSON.parse(String(r.config)),result=r.result?JSON.parse(String(r.result)):null;
       // Earlier cached results omitted the name for template-only support members.
       let selected=0;
@@ -108,7 +115,7 @@ export async function processTeams(db:DatabaseSync,owner:string,mode:TeamMode){
   let last=0,heroes=new Map<string,number>(),empty=false;
   const cached=db.prepare('SELECT data FROM team_cache WHERE snapshot_id=? AND rules=? AND key=?');
   const save=db.prepare('INSERT OR IGNORE INTO team_cache VALUES(?,?,?,?)');
-  const cacheVersion=rulesVersion+'/'+analysisVersion+'/search-v1';
+  const cacheVersion=rulesVersion+'/team-'+currentRelease.team+'/search-v1';
   const engine=createTeamEngine(false,{
     get(key){const row=cached.get(last,cacheVersion,key);return row?gunzipSync(row.data as Uint8Array).toString():undefined;},
     put(key,data){save.run(last,cacheVersion,key,gzipSync(data));}

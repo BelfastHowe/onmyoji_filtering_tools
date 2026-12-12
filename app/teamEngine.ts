@@ -121,28 +121,31 @@ export function createTeamEngine(originalWorker=false,cache?:{get:(key:string)=>
   }
   let previewLoaded=false;
   return { templates,setStandardInventory,setInventory(souls:Soul[]){setStandardInventory(souls.map(engineSoul));},
-    async pvePreview():Promise<{hero:string;sets:string;value:number|null;ids:string[]}[]>{
+    async pvePreview():Promise<{hero:string;sets:string;value:number|null;ids:string[];ms:number}[]>{
       if(!previewLoaded){
         const source=ruleText('pvePreview-791b9fe7.js');
         load('const runPreview=(()=>{'+bindings(source.slice(0,source.indexOf('const K=')))+
-          portion(source,'const K=',',ps=[]')+`;return async()=>{const rows=[];
+          portion(source,'const K=',',ps=[]')+`;return async(now)=>{const rows=[];
           for(const a of ds){
+            const start=now();
             const target=a.target||{value:'Damage'},sets=Q(a.suitCombos);
             const best=(await U(a.hero,target,{propsLimit:a.propsLimit,suitCombos:a.suitCombos,mainAttrsLimit:a.mainAttrs},{fastMode:true}))[0];
             const value=best?q(O(a.hero),target,best.suit).数值:null;
-            rows.push({hero:a.hero,sets,value:target.value==='CritPower'&&value!=null?value*100:value,ids:best?best.suit.map(s=>s.id):[]});
+            rows.push({hero:a.hero,sets,value:target.value==='CritPower'&&value!=null?value*100:value,ids:best?best.suit.map(s=>s.id):[],ms:now()-start});
           }return rows}})()`);
         previewLoaded=true;
       }
-      return JSON.parse(await load('runPreview().then(JSON.stringify)'));
+      ctx.now=()=>performance.now();
+      return JSON.parse(await load('runPreview(now).then(JSON.stringify)'));
     },
-    async referenceSpeed(suit:string,fourth:string,sixth:string,exclude:string[]):Promise<{value:number|null;ids:string[]}>{
+    async referenceSpeed(suit:string,fourth:string,sixth:string,exclude:string[]):Promise<{value:number|null;ids:string[];secondary:number|null}>{
       ctx.speedRequest=JSON.stringify({suit,fourth,sixth,exclude});
       return JSON.parse(await load(`(async({suit,fourth,sixth,exclude})=>{
         const mainAttrsLimit={2:['Speed']};if(fourth)mainAttrsLimit[4]=[fourth];if(sixth)mainAttrsLimit[6]=[sixth];
         const filters={mainAttrsLimit};if(suit)filters.suitCombos=[{id:modules.index.as(suit),count:4}];
         const best=(await modules.calculator.h('天照',{value:'Speed'},filters,{fastMode:true,excludes:exclude.map(id=>({id}))}))[0];
-        return JSON.stringify({value:best?.yuhunGain?.Speed??null,ids:(best?.suit??[]).map(s=>s.id)})
+        return JSON.stringify({value:best?.yuhunGain?.Speed??null,ids:(best?.suit??[]).map(s=>s.id),
+          secondary:best&&fourth?(best.yuhunGain[fourth]??0)*100:null})
       })(JSON.parse(speedRequest))`));
     },
     async run(scene:string,index:number,strict=true,fast=true):Promise<TeamResult>{

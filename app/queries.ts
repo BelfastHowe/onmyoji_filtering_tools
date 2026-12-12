@@ -1,10 +1,13 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { analysisVersion } from './analysis.ts';
+import { releaseFor } from './upgrade.ts';
 
-export function catalogue(db: DatabaseSync) {
+export function catalogue(db: DatabaseSync,batch=0) {
+  const version=batch?String(db.prepare('SELECT version FROM batch WHERE id=?').get(batch)?.version??''):analysisVersion;
   return {
+    version,activeVersion:analysisVersion,release:releaseFor(db,version),
     batches: db.prepare('SELECT b.*,count(m.snapshot_id) AS accounts FROM batch b LEFT JOIN member m ON m.batch_id=b.id GROUP BY b.id ORDER BY b.id DESC').all(),
-    metrics: db.prepare("SELECT key,min(label) AS label FROM metric GROUP BY key ORDER BY (key LIKE '%/mean/须佐之男') DESC,key").all(),
+    metrics: db.prepare("SELECT key,min(label) AS label FROM metric WHERE version=? GROUP BY key ORDER BY (key LIKE '%/mean/须佐之男') DESC,key").all(version),
     counts: db.prepare(`SELECT count(*) AS accounts,coalesce(sum(s.souls),0) AS souls,coalesce(sum(s.full_souls),0) AS full
       FROM current_member l JOIN snapshot s ON s.id=l.current_snapshot`).get()
   };
@@ -20,7 +23,9 @@ export function accounts(db: DatabaseSync, q: URLSearchParams) {
   const metric = q.get('metric') || 'speed/loose/1';
   args.push(version,metric);
   const joins:string[]=[],sorts:string[]=[];
-  for(const [i,raw] of q.getAll('then').slice(0,2).entries()){
+  const levels=q.getAll('then');
+  if(levels.length>2)throw Error('最多支持两级次排序');
+  for(const [i,raw] of levels.entries()){
     const [key,dir]=JSON.parse(raw);
     if(typeof key!=='string'||!['asc','desc'].includes(dir))throw Error('排序参数无效');
     const alias='sort'+i;
@@ -29,11 +34,21 @@ export function accounts(db: DatabaseSync, q: URLSearchParams) {
   }
   const where: string[] = [];
   if (q.get('q')) { where.push("instr(lower(b.name||' '||b.server_name||' '||b.url),lower(?))>0"); args.push(q.get('q')!); }
-  for (const raw of q.getAll('filter').slice(0,12)) {
-    const [key, min, max] = JSON.parse(raw);
-    if (typeof key !== 'string' || ![min,max].every(v=>v === null || (typeof v === 'number' && Number.isFinite(v)))) throw new Error('筛选参数无效');
-    where.push('EXISTS(SELECT 1 FROM metric f WHERE f.snapshot_id=b.snapshot_id AND f.version=? AND f.key=? AND f.value IS NOT NULL AND (? IS NULL OR f.value>=?) AND (? IS NULL OR f.value<=?))');
-    args.push(version,key,min,min,max,max);
+  const ranges=q.getAll('filter').map(raw=>{
+    const range=JSON.parse(raw);
+    if(!Array.isArray(range)||range.length!==3||typeof range[0]!=='string'||!range[0]||
+      !range.slice(1).every(v=>v===null||Number.isFinite(v)))throw Error('筛选参数无效');
+    if(range[1]!==null&&range[2]!==null&&range[1]>range[2])throw Error('筛选最低值不能超过最高值');
+    return range;
+  });
+  if(ranges.length){
+    // One bound JSON array keeps the SQL expression depth independent of the filter count.
+    where.push(`NOT EXISTS (SELECT 1 FROM json_each(?) r WHERE NOT EXISTS (
+      SELECT 1 FROM metric f WHERE f.snapshot_id=b.snapshot_id AND f.version=?
+        AND f.key=json_extract(r.value,'$[0]') AND f.value IS NOT NULL
+        AND (json_extract(r.value,'$[1]') IS NULL OR f.value>=json_extract(r.value,'$[1]'))
+        AND (json_extract(r.value,'$[2]') IS NULL OR f.value<=json_extract(r.value,'$[2]'))))`);
+    args.push(JSON.stringify(ranges),version);
   }
   const direction = q.get('dir') === 'asc' ? 'ASC' : 'DESC';
   const templates=[...new Set(q.getAll('template'))];
@@ -53,6 +68,7 @@ export function snapshotDetail(db: DatabaseSync,id: number,version=analysisVersi
   const stats = db.prepare('SELECT stats FROM analysis WHERE snapshot_id=? AND version=?').get(id,version);
   return {
     stats: stats ? JSON.parse(String(stats.stats)) : [],
+    timings:Object.fromEntries(db.prepare('SELECT key,ms FROM pve_timing WHERE snapshot_id=? AND version=?').all(id,version).map(r=>[r.key,r.ms])),
     metrics: db.prepare('SELECT key,label,value,ids FROM metric WHERE snapshot_id=? AND version=? ORDER BY key').all(id,version)
       .map(row=>({...row,ids:JSON.parse(String(row.ids))})),
   };

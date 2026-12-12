@@ -3,9 +3,11 @@ import { dirname, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { decode, hash, type Listing, type Soul } from './domain.ts';
-import { analysisVersion, inventoryStats, speedAnalysis, type SpeedResult, type SetStats } from './analysis.ts';
+import { analysisVersion, inventoryStats, speedMetrics, type SpeedResult } from './analysis.ts';
+import {registerRelease} from './upgrade.ts';
 import { pveAnalysis } from './pve.ts';
-import { backfillSusanoMeans, saveSusanoMeans } from './pveMean.ts';
+import {ensureTimingTable,saveTimings} from './pveTiming.ts';
+import { backfillSusanoMeans, saveSusanoMeans,presetKeys } from './pveMean.ts';
 import {createInventoryTables,indexInventory} from './inventoryReport.ts';
 import {migrateInventoryRatings} from './migrateInventory.ts';
 import {invalidateOldDamageResults} from './damageSets.ts';
@@ -65,6 +67,7 @@ export function openLibrary(path = defaultDB) {
         FROM listing l WHERE current_snapshot IS NOT NULL) WHERE rownum=1;
   `);
   atomic(db, () => {
+    ensureTimingTable(db);
     createInventoryTables(db);
     if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='piece_rating'").get()) migrateInventoryRatings(db);
     backfillSusanoMeans(db);
@@ -75,6 +78,7 @@ export function openLibrary(path = defaultDB) {
       invalidateOldDamageResults(db);
       db.exec('PRAGMA user_version=3');
     }
+    registerRelease(db);
   });
   return db;
 }
@@ -102,12 +106,14 @@ export function resetLibrary(db: DatabaseSync) {
     DELETE FROM listing;
   `));
 }
-function saveAnalysis(db: DatabaseSync, snapshot: number, stats: SetStats[], speeds: SpeedResult[]) {
-  const insert = db.prepare('INSERT INTO metric VALUES(?,?,?,?,?,?)');
-  for (const m of speeds) insert.run(snapshot, analysisVersion, m.key, m.name, m.value, JSON.stringify(m.ids));
-  saveSusanoMeans(db,'pve/',snapshot,analysisVersion);
-  db.prepare('INSERT INTO analysis VALUES(?,?,?)').run(snapshot, analysisVersion, JSON.stringify(stats));
+function saveMetrics(db: DatabaseSync, snapshot: number, rows: SpeedResult[]) {
+  const insert = db.prepare('INSERT OR REPLACE INTO metric VALUES(?,?,?,?,?,?)');
+  for (const m of rows) insert.run(snapshot, analysisVersion, m.key, m.name, m.value, JSON.stringify(m.ids));
 }
+const localKeys=[...presetKeys,'mean/须佐之男'].map(k=>'pve/'+k);
+const localParams=[analysisVersion,JSON.stringify(localKeys),localKeys.length];
+const incompletePve=`(SELECT count(*) FROM metric f WHERE f.snapshot_id=m.snapshot_id AND f.version=?
+  AND f.key IN (SELECT value FROM json_each(?)))<>?`;
 function writeListing(db: DatabaseSync, data: Listing, raw: Buffer, digest: string) {
   const old = db.prepare('SELECT * FROM listing WHERE server=? AND ordersn=?').get(data.server,data.order);
   const listingId = old ? Number(old.id) : Number(db.prepare(
@@ -166,17 +172,36 @@ export function scanSources(db: DatabaseSync, dir = defaultDir, progress?: (valu
     return id;
   });
   const missing = db.prepare(`SELECT DISTINCT m.snapshot_id FROM member m LEFT JOIN analysis a
-    ON a.snapshot_id=m.snapshot_id AND a.version=? WHERE m.batch_id=? AND a.snapshot_id IS NULL`).all(analysisVersion,report.batch);
+    ON a.snapshot_id=m.snapshot_id AND a.version=? WHERE m.batch_id=? AND (a.snapshot_id IS NULL OR ${incompletePve})`)
+    .all(analysisVersion,report.batch,...localParams);
   return {report,epoch,ids:missing.map(row=>Number(row.snapshot_id))};
 }
 
 export function analyzeSnapshot(db:DatabaseSync,snapshot:number,epoch:number) {
   try {
+    const base=db.prepare('SELECT 1 FROM analysis WHERE snapshot_id=? AND version=?');
+    const needsBase=!base.get(snapshot,analysisVersion);
+    const needsPve=db.prepare(`SELECT 1 FROM (SELECT ? AS snapshot_id) m WHERE ${incompletePve}`);
     const souls: Soul[] = db.prepare('SELECT data FROM soul WHERE snapshot_id=? ORDER BY uuid').all(snapshot).map(r=>JSON.parse(String(r.data)));
-    const stats = inventoryStats(souls), speeds = [...speedAnalysis(souls),...pveAnalysis(souls)];
+    const stats=needsBase?inventoryStats(souls):null, speeds=needsBase?speedMetrics(souls):[];
+    const computePve=needsPve.get(snapshot,...localParams);
+    const times=new Map<string,number>(),start=performance.now();
+    const local=computePve?pveAnalysis(souls,(key,ms)=>times.set(key,ms)):null;
+    const elapsed=performance.now()-start;
     const calculated=writeAtGeneration(db,epoch,()=>{
-      if (db.prepare('SELECT 1 FROM analysis WHERE snapshot_id=? AND version=?').get(snapshot,analysisVersion)) return 0;
-      saveAnalysis(db,snapshot,stats,speeds); return 1;
+      let changed=0;
+      if(stats&&!base.get(snapshot,analysisVersion)){
+        saveMetrics(db,snapshot,speeds);
+        db.prepare('INSERT INTO analysis VALUES(?,?,?)').run(snapshot,analysisVersion,JSON.stringify(stats));
+        changed=1;
+      }
+      if(local&&needsPve.get(snapshot,...localParams)){
+        saveMetrics(db,snapshot,local);
+        saveSusanoMeans(db,'pve/',snapshot,analysisVersion);
+        saveTimings(db,snapshot,analysisVersion,'pve/',elapsed,times);
+        changed=1;
+      }
+      return changed;
     });
     return {calculated};
   } catch(e) {

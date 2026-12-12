@@ -17,6 +17,9 @@ import {inventoryReport} from '../app/inventoryReport.ts';
 import {rulesDir,ruleFiles,rulesVersion} from '../app/rules.ts';
 import {existsSync} from 'node:fs';
 import {Worker} from 'node:worker_threads';
+import {legacyVersion,release,releaseId} from '../app/versions.ts';
+import {registerRelease} from '../app/upgrade.ts';
+import {teamDetails} from '../app/teamJobs.ts';
 
 function account(order='A',time='2026-11-21 12:00:00') {
   const inventory={};
@@ -139,6 +142,13 @@ test('parallel quick previews match serial scores and IDs, then skip completed s
   await fillQuickPreviews(db,undefined,1);
   const expected=results();
   assert.equal(expected.length,68);
+  const times=snapshotDetail(db,1).timings;
+  assert.equal(Object.keys(times).filter(k=>k.startsWith('pve/')).length,27);
+  assert.equal(Object.keys(times).filter(k=>k.startsWith('pve-fast/')).length,27);
+  assert.ok(Object.values(times).every(ms=>Number.isFinite(ms)&&ms>=0));
+  db.exec("DELETE FROM metric WHERE key LIKE 'pve-fast/%/inaba/fire' AND snapshot_id=1");
+  await fillQuickPreviews(db,undefined,1);
+  assert.deepEqual(results(),expected);
   db.exec("DELETE FROM metric WHERE key LIKE 'pve-fast/%'");
   await fillQuickPreviews(db,undefined,2);
   assert.deepEqual(results(),expected);
@@ -158,20 +168,49 @@ test('reset clears data and history atomically, then imports the original JSON a
   write('a',account());
   scan(db,dir);
   scan(db,dir);
+  const timingCount=()=>db.prepare('SELECT count(*) n FROM pve_timing').get().n;
+  assert.equal(timingCount(),27);
   db.exec("CREATE TEMP TRIGGER fail_reset BEFORE DELETE ON snapshot BEGIN SELECT RAISE(ABORT,'blocked'); END");
   assert.throws(()=>resetLibrary(db),/blocked/);
+  assert.equal(timingCount(),27);
   assert.equal(db.prepare('SELECT count(*) AS n FROM batch').get().n,2);
   assert.equal(accounts(db,new URLSearchParams())[0].souls,12);
   db.exec('DROP TRIGGER fail_reset');
   resetLibrary(db);
   resetLibrary(db);
-  for(const table of ['listing','snapshot','source','soul','analysis','metric','batch','member']){
+  for(const table of ['listing','snapshot','source','soul','analysis','metric','batch','member','pve_timing']){
     assert.equal(db.prepare('SELECT count(*) AS n FROM '+table).get().n,0,table);
   }
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
   const fresh=scan(db,dir);
   assert.equal(fresh.added,1);assert.equal(fresh.calculated,1);assert.equal(fresh.duplicates,0);
   assert.deepEqual(fresh.errors,[]);
+});
+test('upgrades timing foreign keys without losing results and supports pre-timing snapshot deletion',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'cbg-reset-timing-')),file=join(dir,'library.sqlite');
+  let db=openLibrary(file);
+  t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
+  writeFileSync(join(dir,'account.json'),JSON.stringify(account()));
+  scan(db,dir);
+  db.exec(`ALTER TABLE pve_timing RENAME TO fresh_timing;
+    CREATE TABLE pve_timing(snapshot_id INTEGER NOT NULL REFERENCES snapshot(id),version TEXT NOT NULL,
+      key TEXT NOT NULL,ms REAL NOT NULL CHECK(ms>=0),PRIMARY KEY(snapshot_id,version,key)) WITHOUT ROWID;
+    INSERT INTO pve_timing SELECT * FROM fresh_timing;
+    DROP TABLE fresh_timing;
+    INSERT INTO pve_timing VALUES(1,'previous','pve-fast/old/',123.5);`);
+  const read=()=>db.prepare('SELECT * FROM pve_timing ORDER BY version,key').all();
+  const before=read();
+  assert.equal(before.length,28);
+  for(let i=0;i<2;i++){
+    db.close();db=openLibrary(file);
+    assert.deepEqual(read(),before);
+    assert.equal(db.prepare('PRAGMA foreign_key_list(pve_timing)').get().on_delete,'CASCADE');
+  }
+  resetLibrary(db);
+  assert.deepEqual(read(),[]);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+  assert.equal(scan(db,dir).calculated,1);
+  assert.equal(read().length,27);
 });
 test('a scan started before reset cannot repopulate the cleared database',t=>{
   const {db,dir,write}=fixture(t);
@@ -296,6 +335,79 @@ test('multiple template filters and tie breakers use only computed results',t=>{
   const ids=()=>accounts(db,q).map(row=>row.snapshot_id);
   assert.deepEqual(ids(),[2]);q.set('match','any');assert.deepEqual(ids(),[2,1]);
   q.set('pass','0');assert.deepEqual(ids(),[3,1]);q.set('match','all');assert.deepEqual(ids(),[]);
+});
+
+test('range conditions are never silently truncated, even beyond SQL expression depth',t=>{
+  const {db,dir,write}=fixture(t);
+  write('a',account());scan(db,dir);
+  const q=new URLSearchParams();
+  const range=(min,max=null)=>JSON.stringify(['speed/loose/1',min,max]);
+  for(let i=0;i<12;i++)q.append('filter',range(0));
+  assert.equal(accounts(db,q).length,1);
+  q.append('filter',range(200));
+  assert.equal(accounts(db,q).length,0);
+  for(let i=0;i<1000;i++)q.append('filter',range(null,1000));
+  assert.equal(accounts(db,q).length,0);
+  q.append('filter',range(100,80));
+  assert.throws(()=>accounts(db,q),/最低值/);
+  q.delete('filter');
+  for(let i=0;i<3;i++)q.append('then',JSON.stringify(['speed/loose/1','desc']));
+  assert.throws(()=>accounts(db,q),/两级/);
+});
+
+test('speed upgrade keeps legacy batches intact, recovers unchanged work and is idempotent',t=>{
+  const {db,dir,write}=fixture(t);
+  write('a',account());scan(db,dir);
+  const fast='pve-fast/'+rulesVersion+'/yue/defense',team='team/'+rulesVersion+'/严格快速/魂土/0';
+  for(const [key,value] of [[fast,2510],[team,1]])db.prepare("INSERT INTO metric VALUES(1,?,?,?,?,'[]')").run(analysisVersion,key,key,value);
+  db.prepare(`INSERT INTO team_job(snapshot_id,rules,version,mode,scene,template,config,status,result,elapsed)
+    VALUES(1,?,?,'严格快速','魂土',0,'{}','完成','{"pass":true,"members":[]}',55)`).run(rulesVersion,legacyVersion);
+  const score=()=>db.prepare("SELECT value FROM metric WHERE version=? AND key='speed/loose/1'").get(analysisVersion).value;
+  const speed=score();
+  for(const table of ['analysis','metric','batch'])db.prepare('UPDATE '+table+' SET version=?').run(legacyVersion);
+  db.exec(`DROP TABLE calc_release; DELETE FROM pve_timing;
+    UPDATE metric SET value=999 WHERE key='speed/loose/1';
+    UPDATE metric SET value=12345 WHERE key='pve/yue/defense'`);
+  db.exec('BEGIN');
+  registerRelease(db);registerRelease(db);
+  db.exec('COMMIT');
+  assert.equal(score(),speed);
+  assert.equal(accounts(db,new URLSearchParams({batch:'1'}))[0].value,999);
+  assert.equal(catalogue(db,1).version,legacyVersion);
+  assert.equal(catalogue(db).version,analysisVersion);
+  const current=snapshotDetail(db,1);
+  assert.equal(current.metrics.find(m=>m.key===fast).value,2510);
+  assert.equal(current.metrics.find(m=>m.key==='pve/yue/defense').value,12345);
+  assert.deepEqual(current.timings,{});
+  assert.equal(teamDetails(db,1,'严格快速',analysisVersion)[0].elapsed,55);
+  assert.equal(teamDetails(db,1,'严格快速',legacyVersion).length,1);
+  assert.equal(scan(db,dir).calculated,0);
+  const changed={...release,rules:'other'};
+  registerRelease(db,changed);
+  const next=snapshotDetail(db,1,releaseId(changed));
+  assert.ok(next.metrics.some(m=>m.key==='speed/loose/1'));
+  assert.ok(next.metrics.some(m=>m.key==='pve/yue/defense'));
+  assert.ok(!next.metrics.some(m=>m.key.startsWith('pve-fast/')||m.key.startsWith('team/')));
+  assert.equal(teamDetails(db,1,'严格快速',releaseId(changed)).length,0);
+  const localChanged={...changed,local:changed.local+1};
+  registerRelease(db,localChanged);
+  const preserved=snapshotDetail(db,1,releaseId(localChanged));
+  assert.ok(preserved.metrics.some(m=>m.key==='speed/loose/1'));
+  assert.ok(!preserved.metrics.some(m=>m.key.startsWith('pve/')));
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+  resetLibrary(db);
+  assert.equal(db.prepare('SELECT count(*) n FROM pve_timing').get().n,0);
+});
+
+test('missing local presets are repaired without overwriting already computed speed metrics',t=>{
+  const {db,dir,write}=fixture(t);
+  write('a',account());scan(db,dir);
+  db.exec("DELETE FROM metric WHERE key='pve/inaba/fire'; UPDATE metric SET value=876 WHERE key='speed/loose/1'");
+  assert.equal(scan(db,dir).calculated,1);
+  const rows=snapshotDetail(db,1).metrics;
+  assert.equal(rows.find(m=>m.key==='speed/loose/1').value,876);
+  assert.ok(rows.some(m=>m.key==='pve/inaba/fire'));
+  assert.equal(scan(db,dir).calculated,0);
 });
 
 test('concurrent imports of renamed duplicates survive a database reopen',async t=>{

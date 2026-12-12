@@ -94,11 +94,40 @@ function damage(pool:Soul[],hero:Hero,set:string,boss:string,minSpeed:number,tit
     const upper=Array.from({length:7},()=>({atk:0,cd:0,crit:0,spd:0}));
     for(let i=5;i>=0;i--)for(const k of ['atk','cd','crit','spd'] as const)
       upper[i][k]=upper[i+1][k]+Math.max(...lists[i].map(s=>s[k]));
+    // AM-GM plus nonnegative multipliers for the crit/speed constraints.
+    // Each slot contributes its best weighted sum. Any one of these bounds is safe.
+    const a0=hero.atk*(attackSets.has(set)?1.15:1);
+    const c0=hero.crit+(attackSets.has(set)?0:15);
+    const bounds:{rate:number;c:number;s:number;tail:number[];priority:number}[]=[];
+    for(const rate of minSpeed?[0.019,0.023,0.027,0.031,0.036,0.042]:[0.03]){
+      for(const c of [0.8,1.0,1.2,1.35,1.5,1.7]){
+        for(const s of minSpeed?[0,0.25,0.5,0.7,0.9,1.1,1.3,1.55,1.85]:[0]){
+          const tail:number[]=Array(7).fill(0);
+          for(let j=5;j>=0;j--){
+            let best=-Infinity;
+            for(const p of lists[j])best=Math.max(best,rate*p.atk+p.cd+c*p.crit+s*p.spd);
+            tail[j]=tail[j+1]+best;
+          }
+          const priority=(rate*a0+hero.cd+c*(c0-100)+s*(hero.speed-minSpeed)+tail[0])/Math.sqrt(rate);
+          bounds.push({rate,c,s,tail,priority});
+        }
+      }
+    }
+    bounds.sort((a,b)=>a.priority-b.priority);
+    if(bounds.length>12)bounds.length=12;
     const picked:string[]=[];
     function visit(i:number,atk:number,cd:number,crit:number,spd:number){
       const u=upper[i];
       if(crit+u.crit+1e-9<100||spd+u.spd+1e-9<minSpeed)return;
       if((atk+u.atk)*(cd+u.cd)/100<=(result.value??-Infinity))return;
+      if(i<6&&result.value!==null){
+        for(let j=0;j<bounds.length;j++){
+          const b=bounds[j];
+          // Cover the original 1e-9 feasibility tolerance and floating-point rounding.
+          const sum=b.rate*atk+cd+b.c*(crit-100)+b.s*(spd-minSpeed)+b.tail[i]+1e-6;
+          if(sum*sum<400*b.rate*result.value)return;
+        }
+      }
       if(i===6){result.value=atk*cd/100;result.ids=picked.slice();return;}
       for(const s of lists[i]){
         picked.push(s.id);visit(i+1,atk+s.atk,cd+s.cd,crit+s.crit,spd+s.spd);picked.pop();
@@ -109,13 +138,21 @@ function damage(pool:Soul[],hero:Hero,set:string,boss:string,minSpeed:number,tit
   return result;
 }
 
-export function pveAnalysis(souls:Soul[]) {
+export function pveAnalysis(souls:Soul[], timed?:(key:string,ms:number)=>void) {
   const pool=souls.filter(s=>s.quality===6&&s.level===15);
   const out:SpeedResult[]=[];
+  function measure(solve:()=>SpeedResult) {
+    const start=performance.now();
+    const row=solve();
+    timed?.(row.key,performance.now()-start);
+    out.push(row);
+  }
   for(const set of fourSets)for(const boss of bossSets)
-    out.push(damage(pool,susano,set,boss,0,'须佐之男 · '+set+' / '+boss));
-  out.push(damage(pool,amaterasu,'狂骨','鬼灵歌伎',158,'魂土天照 · 狂骨 / 鬼灵歌伎'),
-    damage(pool,tamamo,'破势','荒骷髅',128,'超星玉藻前 · 破势 / 荒骷髅'),
-    support(pool,false,false),support(pool,false,true),support(pool,true,false));
+    measure(()=>damage(pool,susano,set,boss,0,'须佐之男 · '+set+' / '+boss));
+  measure(()=>damage(pool,amaterasu,'狂骨','鬼灵歌伎',158,'魂土天照 · 狂骨 / 鬼灵歌伎'));
+  measure(()=>damage(pool,tamamo,'破势','荒骷髅',128,'超星玉藻前 · 破势 / 荒骷髅'));
+  measure(()=>support(pool,false,false));
+  measure(()=>support(pool,false,true));
+  measure(()=>support(pool,true,false));
   return out;
 }

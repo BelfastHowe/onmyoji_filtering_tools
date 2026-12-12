@@ -1,6 +1,7 @@
 import type { Soul } from './domain.ts';
+import {bestEffect,effectGain} from './effects.ts';
 
-export const analysisVersion = 'inventory-speed-pve-v2';
+export {analysisVersion} from './versions.ts';
 const hitSets = ['招财猫','火灵','遗念火','油赤子','共潜','蚌精','返魂香','魅妖','钟灵','雪幽魂'];
 export const dimensions = ['速度','效果命中','效果抵抗','攻击加成','生命加成','防御加成','暴击','暴击伤害'];
 export function indicators(s: Soul) {
@@ -51,17 +52,26 @@ export function speedAnalysis(souls: Soul[]): SpeedResult[] {
   }
   for (const slot of slots) slot.sort((a,b) => speedValue(b)-speedValue(a) || a.id.localeCompare(b.id));
   const results: SpeedResult[] = [];
-  function solve(key: string, name: string, used: Set<string>, suit?: string, fourth?: string, sixth?: string) {
+  function solve(key: string, name: string, used: Set<string>, suit?: string, fourth?: '效果命中'|'效果抵抗', sixth?: string) {
     const options = slots.map((list, index) => list.filter(s => !used.has(s.id) &&
       (index !== 3 || !fourth || s.main[0] === fourth) && (index !== 5 || !sixth || s.main[0] === sixth)));
     const free = options.map(list => list[0]);
     const forced = suit ? options.map(list => list.find(s => s.suit === suit)) : free;
     const row: SpeedResult = { key, name, value: null, ids: [] };
+    let bestGain=-Infinity;
     for (const mask of suit ? fourSlots : [0]) {
       const picks = free.map((s,i) => mask & (1 << i) ? forced[i] : s);
       if (picks.some(s => !s)) continue;
       const value = picks.reduce((sum,s) => sum + speedValue(s!), 0);
-      if (row.value === null || value > row.value) { row.value = value; row.ids = picks.map(s => s!.id); }
+      if(row.value!==null&&(value<row.value||(!fourth&&value===row.value)))continue;
+      const chosen=fourth?bestEffect(options.map((list,i)=>{
+        const top=speedValue(picks[i]!);
+        return list.filter(s=>(!(mask&(1<<i))||s.suit===suit)&&speedValue(s)===top);
+      }),fourth):picks as Soul[];
+      const gain=fourth?effectGain(chosen,fourth):0;
+      const ids=chosen.map(s=>s.id);
+      if(row.value===value&&(gain<bestGain||(gain===bestGain&&ids.join('\0')>=row.ids.join('\0'))))continue;
+      row.value=value;row.ids=ids;bestGain=gain;
     }
     results.push(row);
     for (const id of row.ids) used.add(id);
@@ -77,4 +87,16 @@ export function speedAnalysis(souls: Soul[]): SpeedResult[] {
   }
   for (const suit of hitSets) solve('speed/hit-set/'+suit, suit+'命中一速（六号生命）', new Set(), suit,'效果命中','生命加成');
   return results;
+}
+
+export function speedMetrics(souls:Soul[]){
+  const rows=speedAnalysis(souls);
+  const byId=new Map(souls.map(s=>[s.id,s]));
+  const secondary=rows.filter(r=>/^speed\/(hit|hit-set|resist)\//.test(r.key)).map(r=>{
+    const effect=r.key.startsWith('speed/resist/')?'效果抵抗':'效果命中';
+    const gear=r.ids.map(id=>byId.get(id)!);
+    return {key:'secondary/'+r.key,name:r.name+' · '+effect+' (%)',
+      value:gear.length===6?effectGain(gear,effect):null,ids:r.ids};
+  });
+  return [...rows,...secondary];
 }

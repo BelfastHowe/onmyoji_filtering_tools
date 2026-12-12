@@ -1,7 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { bossSets, fourSets } from './pve.ts';
 
-const combinations = fourSets.flatMap(set => bossSets.map(boss => '须佐之男/'+set+'/'+boss));
+export const combinations = fourSets.flatMap(set => bossSets.map(boss => '须佐之男/'+set+'/'+boss));
+export const presetKeys=[...combinations,'天照/狂骨/鬼灵歌伎','玉藻前/破势/荒骷髅','inaba/loose','inaba/fire','yue/defense'];
+export const quickKeys=[...presetKeys,...[...fourSets,'须佐之男'].map(k=>'mean/'+k)];
+export function previewKey(row:{hero:string;sets:string}){
+  if(row.hero==='不见岳')return 'yue/defense';
+  if(row.hero==='因幡辉夜姬')return 'inaba/'+(row.sets==='火灵'?'fire':'loose');
+  return [row.hero,...row.sets.split(' + ')].join('/');
+}
 
 // One row per complete snapshot/version/mode. NULL represents a calculated, infeasible preset.
 export function saveSusanoMeans(db: DatabaseSync, prefix: string, snapshot?: number, version?: string) {
