@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
-import { analysisVersion } from './analysis.ts';
+import { analysisVersion } from './versions.ts';
 import { releaseFor } from './upgrade.ts';
 
 export function catalogue(db: DatabaseSync,batch=0) {

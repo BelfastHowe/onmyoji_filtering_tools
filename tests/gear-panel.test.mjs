@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { extraRolls, formatStat, gearBonuses, heroForMetric } from '../app/gearPanel.ts';
+import { soulIconsByName, soulSets } from '../app/soulSets.ts';
+
+test('gear, speed and chart views share a complete offline set of soul icons',()=>{
+  const files=readdirSync(new URL('../web/public/souls/',import.meta.url))
+    .filter(file=>/\.(png|webp)$/i.test(file)).map(file=>'/souls/'+file);
+  for(const {name,icon} of Object.values(soulSets))assert.equal(soulIconsByName.get(name),icon,name);
+  assert.deepEqual(new Set(soulIconsByName.values()),new Set(files));
+});
 
 const example=Array.from({length:6},(_,i)=>({
   id:String(i),pos:i+1,suitId:i<4?300048:300052,main:i===0?['攻击','486']:['生命加成','5.00%'],

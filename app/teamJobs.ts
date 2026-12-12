@@ -2,20 +2,13 @@ import type {DatabaseSync} from 'node:sqlite';
 import {gzipSync,gunzipSync} from 'node:zlib';
 import {Worker} from 'node:worker_threads';
 import {randomUUID} from 'node:crypto';
-import {analysisVersion} from './analysis.ts';
-import {rulesVersion} from './rules.ts';
+import type {TeamMode} from './teamModes.ts';
 import {releaseFor} from './upgrade.ts';
-import {release as currentRelease} from './versions.ts';
+import {analysisVersion,release as currentRelease,rulesVersion} from './versions.ts';
 import {createTeamEngine,type Template,type TeamResult} from './teamEngine.ts';
 import type {Soul} from './domain.ts';
 import {workerLimit} from './parallelism.ts';
 
-export const teamModes=['严格快速','宽容快速','严格精确','宽容精确'] as const;
-export type TeamMode=(typeof teamModes)[number];
-export function teamMode(raw:unknown):TeamMode{
-  if(!teamModes.includes(raw as TeamMode))throw Error('无效的阵容计算模式');
-  return raw as TeamMode;
-}
 function transaction<T>(db:DatabaseSync,fn:()=>T){
   db.exec('BEGIN IMMEDIATE');
   try{const result=fn();db.exec('COMMIT');return result;}catch(e){db.exec('ROLLBACK');throw e;}

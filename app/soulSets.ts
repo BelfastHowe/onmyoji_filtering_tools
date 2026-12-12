@@ -1,5 +1,5 @@
 // Set descriptions from the NetEase CBG game catalogue. Icons from yyshub.top.
-export interface SoulSet { name: string; icon: string; two: string; four: string }
+interface SoulSet { name: string; icon: string; two: string; four: string }
 export const soulSets: Record<number, SoulSet> = {
   300002: {"name":"雪幽魂","icon":"/souls/300002.png","two":"防御加成30%","four":"造成伤害时，有15%（若目标带有减速效果则为30%）基础概率冰冻1回合；受到攻击时，使攻击者减速30点，持续1回合。"},
   300003: {"name":"地藏像","icon":"/souls/300003.png","two":"生命加成15%","four":"受到暴击时，自身100%、友方30%概率获得1回合护盾，能吸收10%生命上限的伤害；对被嘲讽目标降低60%触发概率。"},
@@ -72,3 +72,5 @@ export const soulSets: Record<number, SoulSet> = {
   300098: {"name":"纺缘锤","icon":"/souls/300098.webp","two":"战斗开始与自身每个回合开始时获得缘守。缘守：受到怪物攻击后格挡500点伤害，格挡初始防御300%的伤害后移除。","four":""},
   300099: {"name":"稻荷穗箭","icon":"/souls/300099.webp","two":"唯一效果。与怪物战斗时，回合结束后提升阴阳师10%行动条（阴阳师回合开始前限1次）。","four":""},
 };
+
+export const soulIconsByName = new Map(Object.values(soulSets).map(s => [s.name, s.icon]));

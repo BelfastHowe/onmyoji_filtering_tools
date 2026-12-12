@@ -1,0 +1,169 @@
+/* Motion stays on the ornaments. The artwork, text and table values never drift. */
+:root {
+  --ease-out:cubic-bezier(.2,.72,.22,1);
+  --glide:cubic-bezier(.22,.8,.27,1);
+  --settle:cubic-bezier(.25,1.36,.52,1);
+}
+.moonlight {pointer-events:none}
+.moonlight::after {animation:starlight 8s ease-in-out infinite alternate}
+@keyframes starlight {from {opacity:.38} to {opacity:.76}}
+.glint,.comet {position:absolute;color:#ffe4b2;opacity:0}
+.glint {
+  width:10px;aspect-ratio:1;filter:drop-shadow(0 0 5px currentColor);
+  animation:twinkle 6s ease-in-out infinite;
+}
+.glint::before,.comet::after {
+  content:"";position:absolute;inset:0;background:currentColor;
+  clip-path:polygon(50% 0,60% 38%,100% 50%,60% 62%,50% 100%,40% 62%,0 50%,40% 38%);
+}
+.glint:nth-last-child(1) {left:25%;top:18%;animation-delay:-1s}
+.glint:nth-last-child(2) {left:48%;top:53%;width:14px;animation-delay:-3s}
+.glint:nth-last-child(3) {left:64%;top:26%;width:8px;animation-delay:-4s}
+.glint:nth-last-child(4) {left:87%;top:39%;width:12px;animation-delay:-.3s}
+.glint:nth-last-child(5) {left:39%;top:35%;width:7px;animation-delay:-2.3s}
+.glint:nth-last-child(6) {left:13%;top:41%;width:7px;animation-delay:-5s}
+.glint:nth-child(odd) {color:#dbcaff;animation-duration:7.5s}
+@keyframes twinkle {
+  0%,65%,100% {opacity:0;transform:translateY(4px) scale(.25) rotate(-30deg)}
+  20% {opacity:.94;transform:scale(1) rotate(0)}
+  50% {opacity:0;transform:translateY(-6px) scale(.4) rotate(45deg)}
+}
+.comet {
+  width:clamp(70px,9vw,144px);height:1px;left:43%;top:10%;rotate:-21deg;
+  background:linear-gradient(to right,#ffedca,#f8d2a681 20%,transparent);
+  filter:drop-shadow(0 0 4px #e1b7ff);animation:shoot 12s .8s linear infinite;
+}
+.comet::after {width:11px;height:11px;inset:-5px auto auto -5px}
+.comet.far {left:81%;top:5%;width:78px;rotate:-18deg;animation-delay:6.3s;color:#dae2ff;background:linear-gradient(to right,currentColor,transparent)}
+@keyframes shoot {
+  0% {transform:translateX(25%) scaleX(.4);opacity:0}
+  4% {opacity:.8}
+  11%,100% {transform:translateX(-145%) scaleX(1);opacity:0}
+}
+html:has(dialog[open]) .moonlight :is(.glint,.comet),
+html:has(dialog[open]) .moonlight::after {animation-play-state:paused}
+@media(max-width:720px) {
+  .comet {left:46%;top:4%}
+  .glint:nth-last-child(n+4),.comet.far {display:none}
+  .motion-control.plain {padding:5px}
+}
+@media(max-width:350px) {
+  .mast .brand img {width:23px;height:23px}
+  .mast .actions {flex-wrap:nowrap}
+  .mast .actions button {white-space:nowrap}
+  .mast .frame {gap:1px}
+}
+.motion-control .icon {transition:transform .45s var(--glide)}
+.motion-control:hover .icon {transform:rotate(20deg) scale(1.1)}
+
+/* Entrances use the initial style only once, even when motion is turned back on. */
+.kicker,.hero h1,.totals>div,.notice,.conditions,.picker .panel,
+.module-body,.batch-teams,.rank-view>.tools,.results tbody tr:nth-child(-n+8),
+.preview .column,.speed-grid .speed-card:nth-child(-n+10),.radar-grid article:nth-child(-n+8) {
+  transition:opacity .25s var(--ease-out) var(--delay,0ms),translate .32s var(--glide) var(--delay,0ms),
+    background-color .18s,border-color .18s,box-shadow .18s,transform .2s var(--ease-out);
+}
+.hero h1 {--delay:45ms}
+.totals>div:first-child {--delay:80ms}
+.totals>div:nth-child(2) {--delay:125ms}
+.totals>div:nth-child(3) {--delay:170ms}
+:is(.results tbody,.matrix,.speed-grid,.radar-grid)>:nth-child(2) {--delay:24ms}
+:is(.results tbody,.matrix,.speed-grid,.radar-grid)>:nth-child(3) {--delay:48ms}
+:is(.results tbody,.matrix,.speed-grid,.radar-grid)>:nth-child(4) {--delay:72ms}
+:is(.results tbody,.speed-grid,.radar-grid)>:nth-child(n+5) {--delay:96ms}
+@starting-style {
+  .kicker,.hero h1,.totals>div,.notice,.conditions,.picker .panel,
+  .module-body,.batch-teams,.rank-view>.tools,.preview .column,
+  .speed-grid .speed-card:nth-child(-n+10),.radar-grid article:nth-child(-n+8) {
+    opacity:0;translate:0 8px;
+  }
+  .results tbody tr:nth-child(-n+8) {opacity:.25}
+}
+.tab-line {position:relative}
+.tab-line::after {
+  content:"";position:absolute;pointer-events:none;left:0;top:0;height:2px;border-radius:3px;
+  width:var(--tab-width,0px);transform:translate(var(--tab-x,0px),var(--tab-y,0px));
+  background:linear-gradient(90deg,#9381ff,#e1d9ff,#9381ff);box-shadow:0 -2px 13px #9572ffa1;
+  transition:transform .32s var(--glide),width .32s var(--glide);
+}
+.board-top .tab-line::after {height:3px}
+.fold {display:grid;grid-template-rows:1fr}
+.fold>* {min-height:0;min-width:0}
+.unfold-enter-active,.unfold-leave-active {
+  overflow:clip;transition:grid-template-rows .24s var(--glide),opacity .19s ease;
+}
+.unfold-enter-from,.unfold-leave-to {grid-template-rows:0fr;opacity:0}
+.unfold-leave-active {pointer-events:none;transition-duration:.16s}
+.advanced-toggle .icon:last-child,.metric-trigger .icon {transition:transform .24s var(--glide)}
+.metric-picker:has(dialog[open]) .metric-trigger .icon {transform:rotate(-180deg)}
+.track {transform-origin:left;transition:transform .42s var(--glide)}
+.radar-grid article:nth-child(-n+8) .radar-shape {
+  transform-origin:center;transition:transform .46s var(--glide) var(--delay,0ms);
+}
+.radar-grid article:nth-child(-n+8) .radar-shape path {transition:d .32s var(--glide)}
+.radar-grid article:nth-child(-n+8) .radar-shape circle {transition:cx .32s var(--glide),cy .32s var(--glide)}
+@starting-style {
+  .track {transform:scaleX(0)}
+  .radar-grid article:nth-child(-n+8) .radar-shape {transform:scale(.15)}
+}
+
+/* Native dialogs stay modal until their exit finishes. */
+dialog[open] {animation:moon-open .23s var(--glide)}
+dialog[open]::backdrop {animation:veil .18s ease-out}
+dialog[open][data-closing] {pointer-events:none;animation:moon-close .14s ease-in both}
+dialog[open][data-closing]::backdrop {animation:veil .14s ease-in reverse both}
+@keyframes moon-open {from {opacity:0;transform:translateY(10px) scale(.975)}}
+@keyframes moon-close {to {opacity:0;transform:translateY(6px) scale(.985)}}
+@keyframes veil {from {opacity:0} to {opacity:1}}
+
+/* Keep the six labels upright while the ring settles and sockets light up in order. */
+dialog[open] .wheel-rim {animation:align-ring .52s var(--glide)}
+@keyframes align-ring {from {opacity:.25;transform:translate(-50%,-50%) rotate(-24deg) scale(.92)}}
+.wheel-rim::after {
+  content:"";position:absolute;inset:-4px;border-radius:50%;pointer-events:none;
+  background:conic-gradient(transparent 64%,#fdd79577 95%,#fff8c6,transparent 100%);
+  mask-image:radial-gradient(closest-side,transparent 95%,black 96%);
+  opacity:0;animation:gild .85s var(--ease-out);
+}
+@keyframes gild {0% {rotate:-100deg;opacity:0} 35% {opacity:.95} 100% {rotate:230deg;opacity:0}}
+.soul-slot .emblem {transition:transform .24s var(--settle)}
+.soul-slot .arrow-frame {transition:box-shadow .2s}
+dialog[open] .soul-slot {animation:socket .32s var(--settle) backwards}
+.soul-slot.slot-2 {--tick:1}
+.soul-slot.slot-3 {--tick:2}
+.soul-slot.slot-4 {--tick:3}
+.soul-slot.slot-5 {--tick:4}
+.soul-slot.slot-6 {--tick:5}
+dialog[open] .wheel .soul-slot {animation-delay:calc(32ms * var(--tick,0))}
+@keyframes socket {from {opacity:0;transform:translate(-50%,-50%) scale(.76)}}
+.soul-detail .stars {display:inline-block;animation:gold-stars .4s .06s var(--ease-out) backwards}
+@keyframes gold-stars {from {clip-path:inset(0 100% 0 0)} to {clip-path:inset(0)}}
+
+/* Hover feedback doesn't change layout or shift the click target. */
+.primary {position:relative;overflow:hidden;isolation:isolate}
+.primary::before {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(115deg,transparent 26%,#fffc 48%,transparent 68%);
+  opacity:.25;transform:translateX(-110%);
+}
+.results .seal,.soul-identity img,.speed-card img,.go .icon {
+  transition:transform .27s var(--glide);
+}
+@media(hover:hover) and (pointer:fine) {
+  .primary:hover:enabled::before {transform:translateX(110%);transition:transform .62s var(--ease-out)}
+  .primary:hover:enabled:not(:active),.card:hover:enabled:not(:active),.speed-card:hover:enabled:not(:active) {transform:translateY(-2px)}
+  .results tr:hover .seal,.soul-identity:hover img,.soul-slot:hover .emblem,.speed-card:hover img {transform:scale(1.08)}
+  .results tr:hover .go .icon {transform:translateX(3px)}
+  .results tr:hover .go {color:var(--accent)}
+}
+:root[data-still] *, :root[data-still] *::before, :root[data-still] *::after, :root[data-still] dialog::backdrop {
+  animation:none!important;transition:none!important;
+}
+:root[data-still] :is(.primary,.card,.speed-card,.motion-control .icon,.seal,.soul-identity img,.emblem,.speed-card img,.go .icon) {
+  transform:none!important;
+}
+:root[data-still] .soul-slot:active {transform:translate(-50%,-50%)}
+@media(prefers-reduced-motion:reduce) {
+  .motion-control {display:none}
+  .mast .actions,.mast .back {margin-left:auto}
+}

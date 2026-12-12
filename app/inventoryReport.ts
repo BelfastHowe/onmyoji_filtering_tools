@@ -1,7 +1,7 @@
 import type {DatabaseSync,SQLInputValue} from 'node:sqlite';
 import type {Soul} from './domain.ts';
-import {dimensions,indicators,analysisVersion} from './analysis.ts';
-export {effectGain} from './effects.ts';
+import {dimensions,indicators} from './analysis.ts';
+import {analysisVersion} from './versions.ts';
 
 export const inventoryFields=['yield','输出','孔雀','季','速度','治疗','命中','防御输出'] as const;
 export type InventoryField=(typeof inventoryFields)[number];

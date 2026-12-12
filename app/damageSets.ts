@@ -1,5 +1,5 @@
 import type {DatabaseSync} from 'node:sqlite';
-import {rulesVersion} from './rules.ts';
+import {rulesVersion} from './versions.ts';
 
 // 心眼、海月火玉、破势、狂骨、隐念 (the four-piece branches in ue).
 const mindsEye=300022;

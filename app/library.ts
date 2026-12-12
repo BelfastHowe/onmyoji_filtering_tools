@@ -3,7 +3,8 @@ import { dirname, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { decode, hash, type Listing, type Soul } from './domain.ts';
-import { analysisVersion, inventoryStats, speedMetrics, type SpeedResult } from './analysis.ts';
+import { inventoryStats, speedMetrics, type SpeedResult } from './analysis.ts';
+import { analysisVersion } from './versions.ts';
 import {registerRelease} from './upgrade.ts';
 import { pveAnalysis } from './pve.ts';
 import {ensureTimingTable,saveTimings} from './pveTiming.ts';
@@ -12,7 +13,7 @@ import {createInventoryTables,indexInventory} from './inventoryReport.ts';
 import {migrateInventoryRatings} from './migrateInventory.ts';
 import {invalidateOldDamageResults} from './damageSets.ts';
 
-export const defaultDir = resolve(import.meta.dirname, '../account_data');
+const defaultDir = resolve(import.meta.dirname, '../account_data');
 export const defaultDB = resolve(import.meta.dirname, '../local_data/accounts.sqlite');
 export function openLibrary(path = defaultDB) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });

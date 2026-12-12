@@ -1,7 +1,7 @@
 import { rollTypes } from './gearPanel.ts';
 import { createHash } from 'node:crypto';
 
-export type Pair = [string, string | number];
+type Pair = [string, string | number];
 export interface Soul {
   id: string; suit: string; suitId: number; pos: number; quality: number; level: number;
   main: Pair; sub: Record<string, number>; fixed: Pair | null;

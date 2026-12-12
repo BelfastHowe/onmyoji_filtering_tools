@@ -8,6 +8,7 @@ export interface PreviewMetric {
 </script>
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import {dismiss} from './motion';
 import { bossSets, fourSets } from '../app/pve';
 const props=defineProps<{metrics:PreviewMetric[]; selected:PreviewMetric|null}>();
 const emit=defineEmits<{choose:[metric:PreviewMetric]}>();
@@ -49,13 +50,13 @@ function open(metric?:PreviewMetric){
     <div class="controls"><slot name="controls"/></div>
     <p id="preview-help" popover>每行比较同一四件套的三种首领搭配。行平均取这三项的均值，总体平均取当前模式全部 21 项的均值。无法配齐的组合计 0，缺少计算结果时暂不显示均分。点击有分数的搭配可查看六件御魂。</p>
     <p v-if="!metrics.length" class="empty">此快照暂无所选算法的预设结果。可切换算法查看，或回到当前账号库补算。</p>
-    <div v-else class="sheet">
+    <template v-else>
       <div class="overall"><h3>须佐之男 · 21项平均分</h3><strong>{{overall==null?'待计算':overall.toFixed(2)}}</strong></div>
       <div class="matrix" aria-label="须佐之男首领御魂对比">
         <section v-for="(boss,col) in [...bossSets,'平均值']" :key="boss" class="column" :class="'col-'+col" :aria-label="boss">
           <h3>{{boss}}</h3>
-          <div v-for="row in rows" :key="row.set" class="cell">
-            <button v-if="col<3" class="card damage" :disabled="row.metrics[col]?.value==null"
+          <template v-for="row in rows" :key="row.set">
+            <button v-if="col<3" class="card" :disabled="row.metrics[col]?.value==null"
               :aria-label="'须佐之男，'+row.set+'，'+boss+'，'+score(row.metrics[col]?.value)"
               :class="{chosen:selected?.key && selected.key===row.metrics[col]?.key}" @click="open(row.metrics[col])">
               <span><small>御魂</small>{{row.set}}</span>
@@ -65,7 +66,7 @@ function open(metric?:PreviewMetric){
               <span><small>御魂</small>{{row.set}}</span>
               <span><small>指标</small><em>{{score(row.mean)}}</em></span>
             </div>
-          </div>
+          </template>
         </section>
       </div>
       <section class="others" aria-labelledby="others-title">
@@ -79,9 +80,9 @@ function open(metric?:PreviewMetric){
           </button>
         </div>
       </section>
-    </div>
-    <dialog ref="dialog" class="pve-loadout" aria-labelledby="loadout-title" @click.self="dialog?.close()">
-      <div><header><h3 id="loadout-title">{{selected?.label}}</h3><button autofocus @click="dialog?.close()">关闭配装</button></header>
+    </template>
+    <dialog ref="dialog" class="pve-loadout" aria-labelledby="loadout-title" @cancel.prevent="dismiss(dialog)" @click.self="dismiss(dialog)">
+      <div><header><h3 id="loadout-title">{{selected?.label}}</h3><button autofocus @click="dismiss(dialog)">关闭配装</button></header>
         <slot/>
       </div>
     </dialog>
@@ -89,26 +90,26 @@ function open(metric?:PreviewMetric){
 </template>
 <style scoped>
 .preview{padding-bottom:12px}
-.preview>h2{text-align:center;font-size:23px;padding:14px 0 24px;border-bottom:1px solid #dcdfe6;margin-bottom:22px;color:#303133}
-.help{display:inline-grid;place-items:center;vertical-align:middle;margin-left:3px;border:0;border-radius:50%;width:16px;height:16px;padding:0;font:bold 12px/1 system-ui;background:#606266;color:white}
-#preview-help{max-width:min(360px,88vw);padding:16px;border:1px solid #dcdfe6;border-radius:7px;box-shadow:0 4px 20px #24334a20;color:#37465b}
-.sheet{background:#fff;border:1px solid #f1f2f4;border-radius:9px;box-shadow:0 2px 12px #00000012;padding:clamp(12px,1.5vw,20px)}
-.overall{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:18px;padding:12px 16px;background:#fef5f4;border-radius:7px;color:#9b4148}.overall h3{font-size:16px;margin:0}.overall strong{font-size:24px;font-variant-numeric:tabular-nums}
-.matrix,.other-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(10px,1.5vw,20px)}
-.column{display:grid;gap:clamp(10px,1.5vw,20px);min-width:0}
-.column h3{padding:16px 4px;text-align:center;font-size:16px;border:1px solid var(--edge);border-radius:7px 7px 0 0;background:var(--tint);color:var(--ink);box-shadow:0 2px 4px #0000000c}
-.col-0{--tint:#ecf5ff;--edge:#cde5ff;--ink:#247fcf}.col-1{--tint:#f0f9eb;--edge:#d9efcd;--ink:#49872c}.col-2{--tint:#fdf6ec;--edge:#fae8ca;--ink:#ac6a18}.col-3{--tint:#fef0f0;--edge:#fbc4c4;--ink:#cc4a50}
-.card{display:flex;flex-direction:column;align-items:stretch;justify-content:center;width:100%;height:100%;min-height:90px;gap:2px;padding:16px clamp(10px,2vw,27px);text-align:left;color:#434a54;background:#fff;border:1px solid #e4eaf3;border-radius:8px;box-shadow:0 2px 5px #0000000d}
+.help{display:inline-grid;place-items:center;vertical-align:middle;border-radius:50%;width:20px;height:20px;padding:0;font:bold 13px/1 system-ui;color:var(--accent)}
+#preview-help{max-width:min(360px,88vw);padding:16px;line-height:1.8}
+.overall{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:18px;padding:14px 18px;background:linear-gradient(110deg,#2b2a48,#392c42);border:1px solid #ffffff12;border-radius:10px}
+.overall strong{font-size:25px;color:var(--gold)}
+.matrix,.other-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap)}
+.column{display:grid;gap:var(--gap);min-width:0}
+.column h3{padding:12px 4px;text-align:center;font-size:16px;border-radius:9px;background:color-mix(in srgb,var(--ink) 12%,var(--panel));color:var(--ink)}
+.col-0{--ink:#98c9ff}.col-1{--ink:var(--mint)}.col-2{--ink:var(--gold)}.col-3{--ink:#ceafff}
+.card{display:flex;flex-direction:column;align-items:stretch;justify-content:center;width:100%;height:100%;min-height:78px;gap:3px;padding:12px clamp(10px,1.6vw,24px);text-align:left;color:var(--text);background:var(--raised);border:1px solid var(--line);border-radius:10px}
 .card>span{display:flex;align-items:baseline;gap:10px;line-height:1.4}
-.card small{color:#717b89;font-size:13px}.card em{font-size:17px;font-weight:650;color:#2783dc}
-.card.average{border-color:#fbc4c4}.average em{color:#d9545c}
-button.card:hover:enabled,button.card.chosen{border-color:#86bdf1;background:#f7fbff}
-.average.chosen{outline:2px solid #e4a3a5}button.card:disabled{opacity:1;color:#737d87}.card:disabled em{font-style:normal;font-size:14px;color:#808892}
-.others{border-top:2px solid #ebeef5;margin-top:36px;padding-top:18px}
-.others h3{border-bottom:2px solid #79bbff;padding:0 0 12px;margin-bottom:18px}
-.others h3::before{content:'';display:inline-block;background:#409eff;border-radius:4px;width:6px;height:18px;vertical-align:-3px;margin-right:8px}
-.other{padding:16px 16px 20px;min-height:150px}.other>b{text-align:center;font-weight:550;background:#f8f9fa;border-bottom:1px solid #e5e9f0;padding:12px 3px;margin-bottom:14px}
-.empty{text-align:center;color:#677382}
+.card small{font-size:13px}
+.card em{font-size:18px;font-weight:650;font-style:normal;color:var(--ink,var(--accent))}
+.card.average{background:#29253e}
+button.card:hover:enabled,.card.chosen{border-color:var(--ink,var(--accent));background:var(--selected)}
+button.card:disabled{opacity:1;color:var(--muted)}
+.card:disabled em{font-size:14px;color:var(--muted)}
+.others{border-top:1px solid var(--line);margin-top:24px;padding-top:18px}
+.others h3{margin-bottom:18px}
+.other>b{text-align:center;font-weight:550;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px}
+.empty{text-align:center;color:var(--muted)}
 .pve-loadout{width:min(590px,94vw);max-height:92dvh;padding:0;overscroll-behavior:contain}
 .pve-loadout>div{padding:16px}.pve-loadout header{display:flex;align-items:center;justify-content:space-between;gap:10px}.pve-loadout header button{flex-shrink:0}
 @media(max-width:680px){

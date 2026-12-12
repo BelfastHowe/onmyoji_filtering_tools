@@ -1,6 +1,7 @@
 import {openLibrary} from './library.ts';
-import {queueTeams,startTeamPool,teamMode,teamProgress} from './teamJobs.ts';
-const mode=teamMode(process.argv[2]||'严格快速');
+import {queueTeams,startTeamPool,teamProgress} from './teamJobs.ts';
+import {teamMode,teamModes} from './teamModes.ts';
+const mode=teamMode(process.argv[2]||teamModes[0]);
 const db=openLibrary();
 try{
   queueTeams(db,mode,true);

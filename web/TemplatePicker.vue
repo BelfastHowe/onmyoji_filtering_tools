@@ -27,9 +27,9 @@ onUnmounted(()=>document.removeEventListener('pointerdown',outside));
 </template>
 <style scoped>
 .picker{position:relative;flex:1 1 min(100%,38rem);min-width:0;max-width:62rem}
-.trigger{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:42px;text-align:left;margin-top:5px}
-.panel{position:absolute;z-index:5;top:100%;inset-inline:0;margin-top:4px;padding:10px;background:white;border:1px solid #c6d4e2;border-radius:6px;box-shadow:0 6px 22px #29485e26}
+.trigger{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:40px;text-align:left;margin-top:5px}
+.panel{position:absolute;z-index:5;top:100%;inset-inline:0;margin-top:4px;padding:10px;background:var(--raised);border:1px solid var(--edge);border-radius:6px;box-shadow:0 6px 22px #03031077}
 .panel>input{width:100%}.choices{max-height:min(40vh,340px);overflow:auto;margin-top:6px}
-.choices label{display:flex;align-items:baseline;gap:10px;padding:7px 6px;color:#324a62;cursor:pointer;overflow-wrap:anywhere}
-.choices label:hover,.choices label:focus-within{background:#edf6ff}.choices input[type=checkbox]{flex:none;width:16px;height:16px;margin:0;accent-color:#267dc7}
+.choices label{display:flex;align-items:baseline;gap:10px;padding:7px 6px;color:var(--secondary);cursor:pointer;overflow-wrap:anywhere}
+.choices label:hover,.choices label:focus-within{background:var(--selected)}.choices input[type=checkbox]{flex:none;width:16px;height:16px;margin:0;accent-color:var(--accent)}
 </style>

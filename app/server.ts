@@ -6,9 +6,10 @@ import { extname, resolve, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { openLibrary, resetLibrary, type ImportReport } from './library.ts';
 import { accounts, catalogue, inventory, snapshotDetail } from './queries.ts';
-import { completedTeamModes,overallTeamProgress,pauseTeamMode,queueTeams,recoverTeamWorkers,startTeamPool,teamDetails,teamMode,teamProgress,type TeamMode } from './teamJobs.ts';
+import { completedTeamModes,overallTeamProgress,pauseTeamMode,queueTeams,recoverTeamWorkers,startTeamPool,teamDetails,teamProgress } from './teamJobs.ts';
+import {teamMode,teamModes,type TeamMode} from './teamModes.ts';
 import {cpuInfo} from './parallelism.ts';
-import { analysisVersion } from './analysis.ts';
+import { analysisVersion } from './versions.ts';
 import {inventoryReport} from './inventoryReport.ts';
 
 // Workers load the current files from disk, while this process keeps its imported modules.
@@ -47,7 +48,7 @@ function scheduleTeams(){
   }).finally(()=>{teamPool=undefined;runningMode=undefined;scheduleTeams();});
 }
 let job: {running:boolean;message:string;report?:ImportReport}={running:false,message:''};
-const mime: Record<string,string>={'.js':'text/javascript','.css':'text/css','.html':'text/html; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'};
+const mime: Record<string,string>={'.js':'text/javascript','.css':'text/css','.html':'text/html; charset=utf-8','.svg':'image/svg+xml','.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp'};
 const server=createServer(async (req,res)=>{
   function send(status:number, data:unknown) {
     res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
@@ -71,7 +72,7 @@ const server=createServer(async (req,res)=>{
       }
     }
     if(url.pathname==='/api/teams'){
-      const mode=teamMode(url.searchParams.get('mode')||'严格快速');
+      const mode=teamMode(url.searchParams.get('mode')||teamModes[0]);
       const snapshot=url.searchParams.has('snapshot')?Number(url.searchParams.get('snapshot')):undefined;
       if(snapshot!==undefined&&(!Number.isSafeInteger(snapshot)||snapshot<1))return send(400,{error:'无效的账号快照'});
       const version=url.searchParams.get('version')||analysisVersion;
@@ -134,7 +135,7 @@ const server=createServer(async (req,res)=>{
     const report=/^\/api\/snapshots\/(\d+)\/report$/.exec(url.pathname);
     if(report)return send(200,inventoryReport(db,Number(report[1]),url.searchParams));
     const teams=/^\/api\/snapshots\/(\d+)\/teams$/.exec(url.pathname);
-    if(teams)return send(200,teamDetails(db,Number(teams[1]),teamMode(url.searchParams.get('mode')||'严格快速'),url.searchParams.get('version')||analysisVersion));
+    if(teams)return send(200,teamDetails(db,Number(teams[1]),teamMode(url.searchParams.get('mode')||teamModes[0]),url.searchParams.get('version')||analysisVersion));
     const match=/^\/api\/snapshots\/(\d+)\/(detail|souls)$/.exec(url.pathname);
     if(match) return send(200,match[2]==='detail'?snapshotDetail(db,Number(match[1]),url.searchParams.get('version') || undefined):inventory(db,Number(match[1]),url.searchParams));
     if(url.pathname.startsWith('/api/'))return send(404,{error:'接口不存在'});

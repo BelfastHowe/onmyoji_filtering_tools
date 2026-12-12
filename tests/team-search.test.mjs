@@ -5,11 +5,18 @@ import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {ruleFiles,ruleText,rulesDir} from '../app/rules.ts';
 import {createTeamEngine} from '../app/teamEngine.ts';
+import {teamMode,teamModes} from '../app/teamModes.ts';
 import {optimizeWorker} from '../app/workerSearch.ts';
 import {applyDamageSetRules} from '../app/damageSets.ts';
 import {soulSets} from '../app/soulSets.ts';
 
 const workerFile='calculatorWorker-309b3933.js';
+test('team mode selection defaults to strict fast and rejects unknown modes',()=>{
+  assert.equal(teamModes[0],'严格快速');
+  assert.deepEqual(teamModes.map(teamMode),['严格快速','宽容快速','严格精确','宽容精确']);
+  for(const invalid of [null,'','快速','严格快速 '])assert.throws(()=>teamMode(invalid),/无效的阵容计算模式/);
+});
+
 test('damage uses four ordinary pieces and two boss pieces; panel sets retain their two-piece threshold',
   {skip:![workerFile,'calculator-70eebf65.js'].every(f=>existsSync(join(rulesDir,f)))},()=>{
     const code=applyDamageSetRules(ruleText('calculator-70eebf65.js'));

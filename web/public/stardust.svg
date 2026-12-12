@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="740" height="330" fill="#fff9df">
+  <defs>
+    <path id="star" d="M0-9Q1-1 7 0Q1 1 0 9Q-1 1-7 0Q-1-1 0-9"/>
+    <g id="dust">
+      <circle cx="12" cy="19" r=".8"/><circle cx="160" cy="122" r="1.3"/>
+      <circle cx="77" cy="67" r="1"/><circle cx="246" cy="210" r=".7"/>
+      <circle cx="17" cy="156" r=".6"/><circle cx="98" cy="185" r=".7"/>
+      <circle cx="55" cy="213" r="1.2"/><circle cx="123" cy="16" r=".85"/>
+    </g>
+  </defs>
+  <use href="#dust"/><use href="#dust" x="234" y="53"/><use href="#dust" x="479" y="12"/>
+  <use href="#dust" transform="translate(673 327) rotate(180)"/><use href="#dust" transform="translate(458 200) rotate(180)"/>
+  <use href="#star" x="345" y="73"/><use href="#star" x="611" y="192"/>
+  <use href="#star" transform="translate(429 122) scale(.6)"/><use href="#star" transform="translate(59 118) scale(.5)"/>
+  <g fill="none" stroke="#ebd9fb" stroke-width=".7" opacity=".26">
+    <path d="M210 330Q444 121 740 82M314 330Q481 179 740 118"/>
+    <circle cx="611" cy="192" r="14"/><circle cx="345" cy="73" r="28" stroke-dasharray="1 5"/>
+  </g>
+</svg>

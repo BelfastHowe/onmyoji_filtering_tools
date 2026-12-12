@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue';
+import {dismiss} from './motion';
 import type {Template,TeamResult,MemberResult} from '../app/teamEngine';
+import {teamModes} from '../app/teamModes';
 import type {Soul} from '../app/domain';
 import GearWheel from './GearWheel.vue';
 import SoulDetail from './SoulDetail.vue';
 const props=defineProps<{snapshot?:number;version?:string;initialScene?:string;initialIndex?:number;initialMode?:string;refreshToken?:number}>();
 const emit=defineEmits<{refresh:[]}>();
 type Entry={status:string;config:Template;result:(TeamResult&{missing:string[]})|null;error:string|null;elapsed:number|null};
-const mode=ref(props.initialMode||'严格快速'),scene=ref(props.initialScene||'魂土'),state=ref('全部'),entries=ref<Entry[]>([]);
+const mode=ref(props.initialMode||teamModes[0]),scene=ref(props.initialScene||'魂土'),state=ref('全部'),entries=ref<Entry[]>([]);
 const progress=ref<{status:string;n:number}[]>([]),paused=ref(false),error=ref(''),working=ref(false),expanded=ref<number|undefined>(props.initialIndex);
 const overall=ref<{total:number;done:number;active:number}>();
 const cpu=ref<{physical:number|null;logical:number;available:number}>(),threads=ref(0),canCalculate=ref(false);
@@ -54,7 +56,7 @@ onUnmounted(()=>{generation++;rev++;clearTimeout(timer);});
 </script>
 <template>
   <section class="teams">
-    <div class="controls"><label>阵容计算模式<select v-model="mode"><option v-for="m in ['严格快速','宽容快速','严格精确','宽容精确']" :key="m">{{m}}</option></select></label>
+    <div class="controls"><label>阵容计算模式<select v-model="mode"><option v-for="m in teamModes" :key="m">{{m}}</option></select></label>
       <button class="primary" :disabled="working||!canCalculate" @click="action('start')">{{snapshot?'计算当前账号':'计算全部当前账号'}}</button>
       <button v-if="!snapshot" :disabled="working||paused" @click="action('pause')">暂停此模式</button>
       <label v-else>模板状态<select v-model="state"><option v-for="s in ['全部','达标','未达标','待算','运行中','已暂停','出错']" :key="s">{{s}}</option></select></label>
@@ -69,7 +71,9 @@ onUnmounted(()=>{generation++;rev++;clearTimeout(timer);});
       <button class="row" :aria-expanded="expanded===r.config.index" @click="expanded=expanded===r.config.index?undefined:r.config.index">
         <span>#{{r.config.index+1}}　{{r.config.name}}</span><strong :class="r.result?(r.result.pass?'pass':'miss'):''">{{status(r)}}</strong>
       </button>
-      <section v-if="expanded===r.config.index" class="content">
+      <Transition name="unfold">
+      <div v-if="expanded===r.config.index" class="fold">
+      <section><div class="content">
         <p>{{r.config.members.join(' → ')}} <span v-if="r.config.seconds"> · 模板 {{r.config.seconds}} 秒</span></p>
         <p v-if="r.config.requirements.length">{{r.config.requirements.join(' · ')}}</p><p v-if="r.error" role="alert">{{r.error}}</p>
         <template v-if="r.result"><p>{{r.result.missing.length?'缺少式神：'+r.result.missing.join('、'):'式神齐全'}} · 计算 {{((r.elapsed||0)/1000).toFixed(2)}} 秒</p>
@@ -81,9 +85,11 @@ onUnmounted(()=>{generation++;rev++;clearTimeout(timer);});
             <p v-for="reason in m.reasons" :key="reason">{{reason}}</p><p v-for="note in m.notes" :key="note">{{note}}</p>
           </div>
         </template>
-      </section>
+      </div></section>
+      </div>
+      </Transition>
     </article>
-    <dialog ref="dialog" class="team-gear"><header><h3>{{member?.hero}} · {{member?.set}}</h3><button autofocus @click="dialog?.close()">关闭配装</button></header>
+    <dialog ref="dialog" class="team-gear" @cancel.prevent="dismiss(dialog)"><header><h3>{{member?.hero}} · {{member?.set}}</h3><button autofocus @click="dismiss(dialog)">关闭配装</button></header>
       <GearWheel v-if="gear.length===6 && member" :gear="gear" metric-key="team" :caption="member.hero" :value="member.values?.数值||0" @inspect="piece=$event"/>
       <p v-else>{{gearError||'正在读取御魂…'}}</p>
       <dl v-if="member?.panel"><div v-for="(v,k) in member.panel" :key="k"><dt>{{k}}</dt><dd>{{['暴击','暴击伤害','效果命中','效果抵抗'].includes(k)?(v*100).toFixed(2)+'%':v.toFixed(2)}}</dd></div></dl>
@@ -93,7 +99,7 @@ onUnmounted(()=>{generation++;rev++;clearTimeout(timer);});
 </template>
 <style scoped>
 .row,header{display:flex;width:100%;justify-content:space-between;gap:10px;align-items:center}
-.row{text-align:left;padding:12px}.row strong{white-space:nowrap;color:#246ca7}
-.row strong{font-size:13px;border-radius:4px;padding:2px 9px;background:#edf3f8}.row .pass{background:#ecf6ee;color:#34754b}.row .miss{background:#fcf0eb;color:#9c523c}article{margin:7px 0}.content{padding:6px 14px;border:1px solid #dce2e9;border-top:0}.member{padding:8px 0;border-top:1px solid #e8ecf0}.member button{margin-left:8px}.member p{margin:3px 0;color:#65717c}
+.row{text-align:left;padding:12px}.row strong{white-space:nowrap;color:var(--accent)}
+.row strong{font-size:13px;border-radius:4px;padding:2px 9px;background:var(--selected)}.row .pass{background:#1d3940;color:var(--mint)}.row .miss{background:#49273b;color:var(--rose)}article{margin:8px 0}.row[aria-expanded=true]{border-radius:9px 9px 0 0}.content{padding:6px 14px;border:1px solid var(--line);border-radius:0 0 9px 9px;border-top:0}.member{padding:8px 0;border-top:1px solid var(--line)}.member button{margin-left:8px}.member p{margin:3px 0;color:var(--muted)}
 .team-gear{width:min(600px,94vw);max-height:92dvh}.team-gear dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 20px}.team-gear dl div{display:flex;justify-content:space-between}
 </style>

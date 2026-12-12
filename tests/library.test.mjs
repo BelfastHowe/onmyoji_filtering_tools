@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { indexPending, openLibrary, resetLibrary, scan, scanSources } from '../app/library.ts';
@@ -8,18 +8,15 @@ import {runSnapshotWorkers} from '../app/parallelism.ts';
 import { decode } from '../app/domain.ts';
 import { catalogue, accounts, inventory, snapshotDetail } from '../app/queries.ts';
 import { indicators, speedAnalysis, speedValue } from '../app/analysis.ts';
-import {analysisVersion} from '../app/analysis.ts';
-import {completedTeamModes,pauseTeamMode,queueTeams,startTeamPool,teamProgress} from '../app/teamJobs.ts';
+import {completedTeamModes,pauseTeamMode,queueTeams,startTeamPool,teamDetails,teamProgress} from '../app/teamJobs.ts';
 import {fillQuickPreviews} from '../app/previewJobs.ts';
 import {backfillSusanoMeans} from '../app/pveMean.ts';
 import {fourSets,bossSets} from '../app/pve.ts';
 import {inventoryReport} from '../app/inventoryReport.ts';
-import {rulesDir,ruleFiles,rulesVersion} from '../app/rules.ts';
-import {existsSync} from 'node:fs';
+import {rulesDir,ruleFiles} from '../app/rules.ts';
 import {Worker} from 'node:worker_threads';
-import {legacyVersion,release,releaseId} from '../app/versions.ts';
+import {analysisVersion,legacyVersion,release,releaseId,rulesVersion} from '../app/versions.ts';
 import {registerRelease} from '../app/upgrade.ts';
-import {teamDetails} from '../app/teamJobs.ts';
 
 function account(order='A',time='2026-11-21 12:00:00') {
   const inventory={};

@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-
 import {rulesVersion} from './versions.ts';
-export {rulesVersion};
+
 export const rulesDir=resolve(import.meta.dirname,'../local_data/rules',rulesVersion);
 export const ruleFiles={
   'pvePreview-791b9fe7.js':'3d176db3bc12932fed42ed1e2fe4708bc822bef424d851deb409f50921fba905',
